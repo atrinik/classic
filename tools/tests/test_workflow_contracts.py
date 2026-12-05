@@ -1828,7 +1828,9 @@ class WorkflowContractTests(unittest.TestCase):
                         self.assertNotIn("classic-check", expected["windows_image"])
                         self.assertEqual(arguments[arguments.index("--network") + 1], "none")
                 # Selector failure must stop the actual workflow before Docker.
+                # Commits can return while detached auto-maintenance still writes the clone.
                 subprocess.run(["git", "-C", str(workspace), "-c", "commit.gpgsign=false",
+                                "-c", "maintenance.auto=false", "-c", "gc.auto=0",
                                 "-c", "user.name=Windows producer fixture",
                                 "-c", "user.email=fixture@example.invalid",
                                 "commit", "--quiet", "--allow-empty", "-m", "other head"], check=True)

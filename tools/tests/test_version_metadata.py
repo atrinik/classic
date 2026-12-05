@@ -183,7 +183,9 @@ include("{(source / 'CMakeLists.txt').as_posix()}")
         )
         subprocess.run(["git", "-C", str(self.source), "add", "."], check=True)
         subprocess.run(
-            ["git", "-C", str(self.source), "commit", "-q", "-m", "test: fixture"],
+            # Commits can return while detached auto-maintenance still writes the fixture.
+            ["git", "-C", str(self.source), "-c", "maintenance.auto=false", "-c", "gc.auto=0",
+             "commit", "-q", "-m", "test: fixture"],
             check=True,
             env={
                 **os.environ,
@@ -216,7 +218,9 @@ include("{(source / 'CMakeLists.txt').as_posix()}")
     def initialize_git(self, directory: Path) -> str:
         self.git(directory, "init", "-q", "-b", "main")
         self.git(directory, "add", ".")
-        self.git(directory, "commit", "-qm", "test: owner fixture")
+        # Commits can return while detached auto-maintenance still writes the fixture.
+        self.git(directory, "-c", "maintenance.auto=false", "-c", "gc.auto=0",
+                 "commit", "-qm", "test: owner fixture")
         return self.git(directory, "rev-parse", "HEAD")
 
     def test_archive_below_foreign_repository_does_not_inherit_metadata(self) -> None:
