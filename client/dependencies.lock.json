@@ -4,14 +4,14 @@
     {
       "name": "sound",
       "repository": "atrinik/sound",
-      "tag": "v1.4.0",
-      "commit": "b7f282e0891317d0619c401f3868c6270b66eb07",
-      "url": "https://github.com/atrinik/sound/releases/download/v1.4.0/atrinik-sound-classic-runtime-1.4.0.tar.gz",
-      "sha256": "a0dd76ef776b5c0efdc0a5a36fe564ddb2c0aa51172712b1f2e4b305d75a7e07",
+      "tag": "v1.7.0",
+      "commit": "4eee63a45313e3b9afa5cf92fbb06847a3d19d5a",
+      "url": "https://github.com/atrinik/sound/releases/download/v1.7.0/atrinik-sound-classic-runtime-1.7.0.tar.gz",
+      "sha256": "d8997c38666e1f0fd9b9a23118d7e90780bdbbdc30bd39cf7cbc14d82f1c881d",
       "destination": "sound",
       "strip_components": 1,
-      "runtime_manifest_sha256": "c13ca2a125bbcd019df97c24cfb0aa825cde1eaea4a46d6b377aab09e0f72f86",
-      "runtime_checksums_sha256": "72b32d46bf5f28fba3fe4f175dc459ac8a298d22de7798792a185c9bc0b29d43"
+      "runtime_manifest_sha256": "1fff8ef106053092806767ff724590543d84db37af1dcf6dd106114ebe6c3007",
+      "runtime_checksums_sha256": "80d03149a23414588b94afcc2b04bf165ae4898b050904afd80a03123b45febf"
     }
   ]
 }
