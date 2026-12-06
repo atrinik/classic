@@ -1,7 +1,7 @@
 /*************************************************************************
  *           Atrinik, a Multiplayer Online Role Playing Game             *
  *                                                                       *
- *   Copyright (C) 2009-2014 Zoey Rose and Atrinik Development Team      *
+ *   Copyright (C) 2009-2026 Zoey Rose and Atrinik Development Team      *
  *                                                                       *
  * Fork from Crossfire (Multiplayer game for X-windows).                 *
  *                                                                       *
@@ -274,11 +274,7 @@ int object_apply_item(object *op, object *applier, int aflags) {
         case SKILL:
         case ARROW:
         case CONTAINER:
-            if (op->type == SPELL && SKILL_LEVEL(CONTR(applier), SK_WIZARDRY_SPELLS) < op->level) {
-                draw_info_format(COLOR_WHITE,
-                                 applier,
-                                 "Your wizardry spells skill is too low to use %s.",
-                                 name);
+            if (op->type == SPELL && !spell_player_level_sufficient(applier, op)) {
                 free(name);
                 return OBJECT_METHOD_ERROR;
             }

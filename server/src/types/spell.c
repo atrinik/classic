@@ -45,7 +45,13 @@ static int ranged_fire_func(object *op, object *shooter, int dir, double *delay)
     tag_t item_count = op->count, shooter_count = shooter->count;
     player *controller = shooter->type == PLAYER ? CONTR(shooter) : NULL;
     socket_struct *socket = controller != NULL ? controller->cs : NULL;
-    int cost = cast_spell(shooter, shooter, dir, op->stats.sp, 0, CAST_NORMAL, NULL);
+    /* Casting has the same level requirement as readying. A player can hold a
+     * spell below its level (merchants sell spells to anyone), and both a
+     * readied spell and one fired by its tag arrive here. */
+    int cost = 0;
+    if (controller == NULL || spell_player_level_sufficient(shooter, op)) {
+        cost = cast_spell(shooter, shooter, dir, op->stats.sp, 0, CAST_NORMAL, NULL);
+    }
     if (!object_reclamation_is_current(reclamation) ||
         (controller != NULL &&
          !player_connection_is_current(shooter, shooter_count, controller, socket)) ||
