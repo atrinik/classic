@@ -139,6 +139,32 @@ START_TEST(test_fire_by_tag_at_spell_level_casts) {
 }
 END_TEST
 
+/* God mode skips the mana check but not the level requirement, which
+ * readying never relaxed for it either. */
+START_TEST(test_god_mode_below_spell_level_is_refused) {
+    mapstruct *map;
+    object *pl = fixture(&map, 14);
+    object *spell = give_firestorm(pl);
+    player *controller = CONTR(pl);
+    controller->tgm = 1;
+    pl->stats.sp = 0;
+    uint64_t failed = metrics_get(&controller->metrics, METRIC_CHARACTER_SPELLS_FAILED);
+    uint64_t cast = metrics_get(&controller->metrics, METRIC_CHARACTER_SPELLS_CAST);
+
+    fire(pl, 3, spell->count);
+    assert_refused(pl, 0, failed, cast);
+
+    /* At its level the same god mode cast goes through without mana. */
+    set_wizardry(pl, 15);
+    pl->stats.sp = 0;
+    failed = metrics_get(&controller->metrics, METRIC_CHARACTER_SPELLS_FAILED);
+    fire(pl, 3, spell->count);
+    ck_assert(!queued_drawinfo_has(controller->cs, SPELL_TEST_TOO_LOW));
+    ck_assert_uint_eq(metrics_get(&controller->metrics, METRIC_CHARACTER_SPELLS_CAST), cast + 1);
+    ck_assert_uint_eq(metrics_get(&controller->metrics, METRIC_CHARACTER_SPELLS_FAILED), failed);
+}
+END_TEST
+
 /* Readying keeps its requirement and message. */
 START_TEST(test_readying_below_spell_level_is_refused) {
     mapstruct *map;
@@ -186,7 +212,7 @@ START_TEST(test_readied_spell_is_rechecked_when_fired) {
 }
 END_TEST
 
-/* Wands keep their own rules: the wand's level, not the wizardry skill. */
+/* Wands are not gated by the wizardry level. */
 START_TEST(test_wand_cast_ignores_wizardry_level) {
     mapstruct *map;
     object *pl = fixture(&map, 1);
@@ -219,6 +245,7 @@ static Suite *suite(void) {
     suite_add_tcase(s, tc_core);
     tcase_add_test(tc_core, test_fire_by_tag_below_spell_level_is_refused);
     tcase_add_test(tc_core, test_fire_by_tag_at_spell_level_casts);
+    tcase_add_test(tc_core, test_god_mode_below_spell_level_is_refused);
     tcase_add_test(tc_core, test_readying_below_spell_level_is_refused);
     tcase_add_test(tc_core, test_readied_spell_is_rechecked_when_fired);
     tcase_add_test(tc_core, test_wand_cast_ignores_wizardry_level);
