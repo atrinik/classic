@@ -94,6 +94,8 @@ static void assert_refused(object *pl, int sp, uint64_t failed, uint64_t cast) {
     ck_assert_uint_eq(metrics_get(&controller->metrics, METRIC_CHARACTER_SPELLS_CAST), cast);
     ck_assert_uint_eq(metrics_get(&controller->metrics, METRIC_CHARACTER_SPELLS_FAILED),
                       failed + 1);
+    /* Like a cast refused for mana, it still costs the skill's action time. */
+    ck_assert_uint_gt(controller->action_attack, global_round_tag);
 }
 
 static void assert_cast(object *pl, int sp, uint64_t failed, uint64_t cast) {
@@ -169,6 +171,11 @@ START_TEST(test_readied_spell_is_rechecked_when_fired) {
     uint64_t cast = metrics_get(&controller->metrics, METRIC_CHARACTER_SPELLS_CAST);
     int sp = pl->stats.sp;
     fire(pl, 3, 0);
+    assert_refused(pl, sp, failed, cast);
+
+    /* The client can also name the readied spell by its tag. */
+    failed = metrics_get(&controller->metrics, METRIC_CHARACTER_SPELLS_FAILED);
+    fire(pl, 3, spell->count);
     assert_refused(pl, sp, failed, cast);
 
     set_wizardry(pl, 15);
