@@ -354,6 +354,8 @@ extern int spell_index_from_id(const char *id);
 
 extern const char *spell_id_from_index(int spelltype);
 
+extern bool spell_player_level_sufficient(object *op, object *spell);
+
 extern int cast_spell(object *op,
                       object *caster,
                       int dir,

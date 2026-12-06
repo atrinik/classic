@@ -59,4 +59,5 @@ set(ATRINIK_SERVER_TEST_SUITES
     "types.poisoning|check_types_poisoning|src/tests/unit/types/poisoning.c"
     "types.projectile|check_types_projectile|src/tests/unit/types/projectile.c"
     "types.sound_ambient|check_types_sound_ambient|src/tests/unit/types/sound_ambient.c"
+    "types.spell|check_types_spell|src/tests/unit/types/spell.c"
     "types.symptom|check_types_symptom|src/tests/unit/types/symptom.c")

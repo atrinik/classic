@@ -294,6 +294,34 @@ const char *spell_id_from_index(int spelltype) {
 }
 
 /**
+ * Check that a player's wizardry spells skill reaches a spell's level.
+ *
+ * Readying a spell and casting it share this requirement. A player can hold a
+ * spell object below its level, for example one bought from a merchant, so
+ * every player cast of a spell object checks it, not only readying.
+ *
+ * @param op Player object.
+ * @param spell The ::SPELL object.
+ * @return True if the player may use the spell. Otherwise false, after telling
+ * the player why.
+ */
+bool spell_player_level_sufficient(object *op, object *spell) {
+    HARD_ASSERT(op != NULL);
+    HARD_ASSERT(spell != NULL);
+    HARD_ASSERT(op->type == PLAYER);
+
+    if (SKILL_LEVEL(CONTR(op), SK_WIZARDRY_SPELLS) >= spell->level) {
+        return true;
+    }
+
+    /* Leave out status such as "(applied)": a readied spell is checked too. */
+    char *name = object_get_short_name_s(spell, op);
+    draw_info_format(COLOR_WHITE, op, "Your wizardry spells skill is too low to use %s.", name);
+    free(name);
+    return false;
+}
+
+/**
  * Cast a spell.
  * @param op
  * The creature that is owner of the object that is casting the
