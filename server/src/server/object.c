@@ -729,7 +729,9 @@ static bool object_custody_segments_reconcile(object_custody_segment_t *segments
 }
 
 /* Read op's segments, reconciled with its current nrof.  segments needs room
- * for OBJECT_CUSTODY_PROVENANCE_MAX_SEGMENTS. */
+ * for OBJECT_CUSTODY_PROVENANCE_MAX_SEGMENTS.  Because nrof is the reference,
+ * every segment update (merge, add, remove, split) must run before the caller
+ * changes nrof; reading afterwards would reconcile against the new count. */
 static bool object_custody_segments_read(const object *op,
                                          object_custody_segment_t *segments,
                                          size_t *count) {
@@ -882,6 +884,8 @@ static bool object_custody_provenance_can_merge(const object *left, const object
     return object_custody_segments_for_merge(left, right, segments, &count);
 }
 
+/* Call before adding source->nrof to target->nrof: both sides are reconciled
+ * with their current counts. */
 static bool object_custody_provenance_merge(object *target, const object *source) {
     object_custody_segment_t segments[OBJECT_CUSTODY_PROVENANCE_MAX_SEGMENTS];
     size_t count;

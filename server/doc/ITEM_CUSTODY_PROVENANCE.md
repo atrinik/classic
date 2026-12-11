@@ -48,11 +48,12 @@ when the character or container holding them is loaded.
 A stack's count is authoritative over its segments. Some writers change the
 count without the segments (coin payments and bank deposits, script count
 adjustments, and stacks an older server saved after refusing a ninth lineage),
-so saved segments can cover fewer or more items than the stack. Every split,
-decrease, merge and count adjustment first reconciles the segments with the
-count: a shortfall becomes `legacy:unknown` (folded by the same bound) and an
-excess comes off the end of the lineage-ordered list, the same way a decrease
-takes quantity. Partial pickups, drops and sales therefore move exactly the
+so saved segments can cover fewer or more items than the stack. Every segment
+update (a split, decrease or merge, or an item count adjustment through
+`object_set_nrof_reason()`) first reconciles the segments with the count,
+before the count changes: a shortfall becomes `legacy:unknown` (folded by the
+same bound) and an excess comes off the end of the lineage-ordered list, the
+same way a decrease takes quantity. Partial pickups, drops and sales therefore move exactly the
 requested quantity. The saved string is corrected the next time the stack's
 segments change, so `/custody` can show an unreconciled string until then.
 

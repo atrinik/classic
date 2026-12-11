@@ -1985,10 +1985,13 @@ START_TEST(test_coin_custody_follows_adjusted_counts) {
     ck_assert_uint_eq(coins->nrof, 12);
     ck_assert_uint_eq(coin_custody_total(coins), 12);
 
-    /* Raised count: a partial split takes only the requested coins. */
+    /* Raised count: a partial split takes only the requested coins.  Each
+     * writer below leaves the saved segments as they were, so the later
+     * operations exercise the reconciliation. */
     ck_assert_int_eq(shop_set_coin_nrof_reason(coins, 30, "test.coin-adjust"),
                      OBJECT_SEMANTIC_COMMITTED);
     ck_assert_uint_eq(coins->nrof, 30);
+    ck_assert_uint_eq(coin_custody_total(coins), 12);
     object *part = object_stack_get(coins, 20);
     ck_assert_ptr_ne(part, coins);
     ck_assert_uint_eq(part->nrof, 20);
@@ -2004,6 +2007,7 @@ START_TEST(test_coin_custody_follows_adjusted_counts) {
     coins = object_find_type(pl, MONEY);
     ck_assert_ptr_ne(coins, NULL);
     ck_assert_uint_eq(coins->nrof, 5);
+    ck_assert_uint_eq(coin_custody_total(coins), 30);
     ck_assert_ptr_eq(object_decrease(coins, 2), coins);
     ck_assert_uint_eq(coins->nrof, 3);
     ck_assert_uint_eq(coin_custody_total(coins), 3);
@@ -2012,7 +2016,10 @@ START_TEST(test_coin_custody_follows_adjusted_counts) {
     int64_t value;
     ck_assert_int_eq(bank_deposit(pl, "1 copper", &value), BANK_SUCCESS);
     ck_assert_int_eq(value, 1);
+    coins = object_find_type(pl, MONEY);
+    ck_assert_ptr_ne(coins, NULL);
     ck_assert_uint_eq(coins->nrof, 2);
+    ck_assert_uint_eq(coin_custody_total(coins), 3);
     part = object_stack_get(coins, 1);
     ck_assert_ptr_ne(part, coins);
     ck_assert_uint_eq(coin_custody_total(part), 1);

@@ -787,20 +787,21 @@ START_TEST(test_object_custody_provenance_follows_nrof) {
     ck_assert_uint_eq(merge_short->nrof, 8);
     ck_assert_str_eq(merge_short->custody_provenance, "item:c@2|item:d@1|legacy:unknown@5");
 
-    /* A full segment list short of its stack folds the ninth segment into
-     * the aggregate instead of refusing the split. */
+    /* A full segment list short of its stack folds the ninth (unknown)
+     * segment into the aggregate, and a split larger than the saved
+     * segments' total still takes only the requested part. */
     object *full = arch_get("bolt");
     full->nrof = 50;
     FREE_AND_COPY_HASH(full->custody_provenance,
                        "item:1@1|item:2@2|item:3@3|item:4@4|item:5@5|item:6@6|item:7@7|item:8@8");
     full = object_insert_into(full, sack, INS_NO_MERGE);
-    part = object_stack_get(full, 20);
+    part = object_stack_get(full, 40);
     ck_assert_ptr_ne(part, full);
-    ck_assert_uint_eq(full->nrof, 30);
-    ck_assert_str_eq(part->custody_provenance, "item:8@6|legacy:unknown@14");
-    ck_assert_str_eq(full->custody_provenance,
-                     "custody:aggregate@3|item:3@3|item:4@4|item:5@5|item:6@6|item:7@7|item:8@2");
-    ck_assert_uint_eq(custody_provenance_total(full->custody_provenance, &segments), 30);
+    ck_assert_uint_eq(full->nrof, 10);
+    ck_assert_str_eq(part->custody_provenance,
+                     "item:5@5|item:6@6|item:7@7|item:8@8|legacy:unknown@14");
+    ck_assert_str_eq(full->custody_provenance, "custody:aggregate@3|item:3@3|item:4@4");
+    ck_assert_uint_eq(custody_provenance_total(full->custody_provenance, &segments), 10);
     ck_assert_uint_le(segments, 8);
     object_destroy(part);
     object_destroy(sack);
