@@ -335,9 +335,8 @@ Type defined by:
 		improved by "scrolls of Enchant Armour" or reduced by acid. It is
 		less useful than direct armour-class bonus on the girdle.
 
-		Important: &lt;magic bonus&gt; on girdles has no effect if there
-		is no &lt;armour class&gt; set. It only works in combination with
-		&lt;armour class&gt;.
+		&lt;Magic bonus&gt; adds to the wearer's armour class even when the
+		girdle has no &lt;armour class&gt; of its own.
 		</td>
 	</tr>
 	<tr>

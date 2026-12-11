@@ -561,8 +561,10 @@ static void living_update_player_item(player *pl,
         *max_speed = ARMOUR_SPEED(item) / 10.0;
     }
 
-    /* Add the armour class, factoring in the item's magic. */
-    if (item->stats.ac != 0) {
+    /* Add the armour class, factoring in the item's magic. Worn armour always
+     * turns its magic into armour class, so cloth, hats and other pieces
+     * without base armour class still benefit from (or are cursed by) it. */
+    if (item->stats.ac != 0 || IS_ARMOR(item)) {
         op->stats.ac += item->stats.ac + item->magic;
     }
 
@@ -1312,9 +1314,9 @@ void living_update_monster(object *op) {
                     op->protection[i] = protect;
                 }
 
-                if (tmp->stats.ac != 0) {
-                    op->stats.ac += tmp->stats.ac + tmp->magic;
-                }
+                /* Same rule as for players: armour magic is armour class
+                 * even without a base armour class. */
+                op->stats.ac += tmp->stats.ac + tmp->magic;
             }
 
             if (tmp->block != 0) {

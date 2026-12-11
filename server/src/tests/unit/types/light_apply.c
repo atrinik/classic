@@ -1,7 +1,7 @@
 /*************************************************************************
  *           Atrinik, a Multiplayer Online Role Playing Game             *
  *                                                                       *
- *   Copyright (C) 2009-2014 Zoey Rose and Atrinik Development Team      *
+ *   Copyright (C) 2009-2026 Zoey Rose and Atrinik Development Team      *
  *                                                                       *
  * Fork from Crossfire (Multiplayer game for X-windows).                 *
  *                                                                       *
@@ -35,6 +35,7 @@
 #include <light.h>
 #include <object_methods.h>
 #include <toolkit/string.h>
+#include <toolkit/light_profile.h>
 #include <swap.h>
 
 static object *insert_applied_light(object *pl, int radius, uint32_t color) {
@@ -492,6 +493,78 @@ START_TEST(test_player_save_load_reconstructs_derived_light) {
 }
 END_TEST
 
+/* Light a torch on the map with the given strength and magic, and return the
+ * strength it glows with. */
+static int lit_torch_glow(mapstruct *map, int16_t last_sp, int8_t magic) {
+    object *torch = arch_get("torch");
+    torch->last_sp = last_sp;
+    torch->magic = magic;
+    torch = object_insert_map(torch, map, NULL, 0);
+    manual_apply(torch, torch, 0);
+    int glow = torch->glow_radius;
+    object_remove(torch, 0);
+    object_destroy(torch);
+    return glow;
+}
+
+/*
+ * A light's magic makes it brighter while lit; a curse dims it, but never
+ * puts it out.
+ */
+START_TEST(test_light_magic_changes_lit_strength) {
+    mapstruct *map;
+    object *pl;
+
+    check_setup_env_pl(&map, &pl);
+
+    ck_assert_int_eq(lit_torch_glow(map, 3, 0), 3);
+    ck_assert_int_eq(lit_torch_glow(map, 3, 4), 7);
+    ck_assert_int_eq(lit_torch_glow(map, 5, 4), 9);
+    ck_assert_int_eq(lit_torch_glow(map, 3, -2), 1);
+    ck_assert_int_eq(lit_torch_glow(map, 3, -4), 1);
+}
+END_TEST
+
+/*
+ * Magic never takes a light past the strongest profile, and leaves darkness
+ * sources and lights authored beyond the profile range alone.
+ */
+START_TEST(test_light_magic_keeps_strength_bounds) {
+    mapstruct *map;
+    object *pl;
+
+    check_setup_env_pl(&map, &pl);
+
+    ck_assert_int_eq(lit_torch_glow(map, 12, 4), LIGHT_PROFILE_SOURCE_MAX);
+    ck_assert_int_eq(lit_torch_glow(map, 20, 4), 20);
+    ck_assert_int_eq(lit_torch_glow(map, 1, -3), 1);
+    ck_assert_int_eq(lit_torch_glow(map, -3, 4), -3);
+    ck_assert_int_eq(lit_torch_glow(map, -3, -4), -3);
+}
+END_TEST
+
+/*
+ * A magical torch applied in the inventory lights its bearer with its raised
+ * strength.
+ */
+START_TEST(test_applied_magic_light_raises_player_light) {
+    mapstruct *map;
+    object *pl;
+
+    check_setup_env_pl(&map, &pl);
+
+    object *torch = arch_get("torch");
+    torch->magic = 3;
+    torch = object_insert_into(torch, pl, 0);
+    player_apply(pl, torch, 0, 0);
+
+    ck_assert(QUERY_FLAG(torch, FLAG_APPLIED));
+    ck_assert_int_eq(torch->glow_radius, torch->last_sp + 3);
+    ck_assert_int_eq(pl->glow_radius, torch->last_sp + 3);
+    ck_assert_ptr_eq(CONTR(pl)->equipment[PLAYER_EQUIP_LIGHT], torch);
+}
+END_TEST
+
 static Suite *suite(void) {
     Suite *s = suite_create("light_apply");
     TCase *tc_core = tcase_create("Core");
@@ -514,6 +587,9 @@ static Suite *suite(void) {
     tcase_add_test(tc_core, test_removed_player_recomputes_before_reinsertion);
     tcase_add_test(tc_core, test_map_transfer_and_reload_restore_current_light);
     tcase_add_test(tc_core, test_player_save_load_reconstructs_derived_light);
+    tcase_add_test(tc_core, test_light_magic_changes_lit_strength);
+    tcase_add_test(tc_core, test_light_magic_keeps_strength_bounds);
+    tcase_add_test(tc_core, test_applied_magic_light_raises_player_light);
 
     return s;
 }
