@@ -727,6 +727,108 @@ START_TEST(test_object_custody_quantity_provenance) {
 }
 END_TEST
 
+/* A stack's nrof is authoritative over its custody segments.  Writers that
+ * change nrof directly (coin payments, bank deposits, script adjustments,
+ * saves from before the bound fold) leave segments that sum to less or more
+ * than the stack.  Splits, decreases, merges and count adjustments still act
+ * on exactly the requested quantity, and any shortfall is custody of unknown
+ * origin. */
+START_TEST(test_object_custody_provenance_follows_nrof) {
+    object *player = player_get_dummy("Drifted custody tester", NULL);
+    object *sack = arch_get("sack");
+    size_t segments;
+
+    /* Segments short of the stack: a partial split moves only the part. */
+    object *short_stack = arch_get("bolt");
+    short_stack->nrof = 10;
+    FREE_AND_COPY_HASH(short_stack->custody_provenance, "item:a@4");
+    short_stack = object_insert_into(short_stack, sack, INS_NO_MERGE);
+    object *part = object_stack_get(short_stack, 6);
+    ck_assert_ptr_ne(part, short_stack);
+    ck_assert_uint_eq(part->nrof, 6);
+    ck_assert_uint_eq(short_stack->nrof, 4);
+    ck_assert_str_eq(part->custody_provenance, "legacy:unknown@6");
+    ck_assert_str_eq(short_stack->custody_provenance, "item:a@4");
+    object_destroy(part);
+
+    /* ...and a decrease removes exactly the requested quantity. */
+    object *short_decrease = arch_get("bolt");
+    short_decrease->nrof = 10;
+    FREE_AND_COPY_HASH(short_decrease->custody_provenance, "item:a@4");
+    short_decrease = object_insert_into(short_decrease, sack, INS_NO_MERGE);
+    ck_assert_ptr_eq(object_decrease(short_decrease, 5), short_decrease);
+    ck_assert_uint_eq(short_decrease->nrof, 5);
+    ck_assert_str_eq(short_decrease->custody_provenance, "item:a@4|legacy:unknown@1");
+
+    /* Segments beyond the stack: the excess comes off the end of the list
+     * before the split, as a decrease takes quantity. */
+    object *long_stack = arch_get("bolt");
+    long_stack->nrof = 3;
+    FREE_AND_COPY_HASH(long_stack->custody_provenance, "item:a@4|item:b@6");
+    long_stack = object_insert_into(long_stack, sack, INS_NO_MERGE);
+    part = object_stack_get(long_stack, 2);
+    ck_assert_ptr_ne(part, long_stack);
+    ck_assert_uint_eq(long_stack->nrof, 1);
+    ck_assert_str_eq(part->custody_provenance, "item:a@2");
+    ck_assert_str_eq(long_stack->custody_provenance, "item:a@1");
+    object_destroy(part);
+    object_destroy(sack);
+
+    /* A merge combines what each stack actually holds. */
+    sack = arch_get("sack");
+    object *merge_short = arch_get("bolt");
+    merge_short->nrof = 7;
+    FREE_AND_COPY_HASH(merge_short->custody_provenance, "item:c@2");
+    merge_short = object_insert_into(merge_short, sack, 0);
+    object *merge_long = arch_get("bolt");
+    merge_long->nrof = 1;
+    FREE_AND_COPY_HASH(merge_long->custody_provenance, "item:d@5");
+    ck_assert_ptr_eq(object_insert_into(merge_long, sack, 0), merge_short);
+    ck_assert_uint_eq(merge_short->nrof, 8);
+    ck_assert_str_eq(merge_short->custody_provenance, "item:c@2|item:d@1|legacy:unknown@5");
+
+    /* A full segment list short of its stack folds the ninth (unknown)
+     * segment into the aggregate, and a split larger than the saved
+     * segments' total still takes only the requested part. */
+    object *full = arch_get("bolt");
+    full->nrof = 50;
+    FREE_AND_COPY_HASH(full->custody_provenance,
+                       "item:1@1|item:2@2|item:3@3|item:4@4|item:5@5|item:6@6|item:7@7|item:8@8");
+    full = object_insert_into(full, sack, INS_NO_MERGE);
+    part = object_stack_get(full, 40);
+    ck_assert_ptr_ne(part, full);
+    ck_assert_uint_eq(full->nrof, 10);
+    ck_assert_str_eq(part->custody_provenance,
+                     "item:5@5|item:6@6|item:7@7|item:8@8|legacy:unknown@14");
+    ck_assert_str_eq(full->custody_provenance, "custody:aggregate@3|item:3@3|item:4@4");
+    ck_assert_uint_eq(custody_provenance_total(full->custody_provenance, &segments), 10);
+    ck_assert_uint_le(segments, 8);
+    object_destroy(part);
+    object_destroy(sack);
+
+    /* Count adjustments start from the stack's actual quantity: raising adds
+     * the adjustment on top of the stack, lowering removes from it. */
+    object *adjusted = arch_get("bolt");
+    adjusted->nrof = 10;
+    FREE_AND_COPY_HASH(adjusted->custody_lineage, "item:own");
+    FREE_AND_COPY_HASH(adjusted->custody_provenance, "item:own@4");
+    adjusted = object_insert_into(adjusted, player, INS_NO_MERGE);
+    object *survivor = NULL;
+    ck_assert_int_eq(object_set_nrof_reason(adjusted, 12, "test.custody-drift", &survivor),
+                     OBJECT_SEMANTIC_COMMITTED);
+    ck_assert_ptr_eq(survivor, adjusted);
+    ck_assert_uint_eq(adjusted->nrof, 12);
+    ck_assert_str_eq(adjusted->custody_provenance, "item:own@6|legacy:unknown@6");
+
+    FREE_AND_COPY_HASH(adjusted->custody_provenance, "item:own@20");
+    ck_assert_int_eq(object_set_nrof_reason(adjusted, 3, "test.custody-drift", &survivor),
+                     OBJECT_SEMANTIC_COMMITTED);
+    ck_assert_uint_eq(adjusted->nrof, 3);
+    ck_assert_str_eq(adjusted->custody_provenance, "item:own@3");
+    object_destroy(player);
+}
+END_TEST
+
 START_TEST(test_object_custody_provenance) {
     object *player = player_get_dummy("Custody tester", NULL);
     object *item = arch_get("bolt");
@@ -2148,6 +2250,7 @@ static Suite *suite(void) {
     tcase_add_test(tc_core, test_object_can_merge);
     tcase_add_test(tc_core, test_object_custody_provenance);
     tcase_add_test(tc_core, test_object_custody_quantity_provenance);
+    tcase_add_test(tc_core, test_object_custody_provenance_follows_nrof);
     tcase_add_test(tc_core, test_object_plural_name_contract);
     tcase_add_test(tc_core, test_object_merge_updates_name_and_count);
     tcase_add_test(tc_core, test_map_stack_operations_increment_update_once);

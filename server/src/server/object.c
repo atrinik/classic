@@ -601,7 +601,9 @@ static inline bool object_can_merge_key_values(const object *ob1, const object *
  * bounded size as other journal identifiers.  When a merge or quantity
  * increase would need more segments than the bound, the smallest segments are
  * folded into one aggregate segment, so custody metadata never splits stacks;
- * the gameplay journal still records every lineage's acquisition. */
+ * the gameplay journal still records every lineage's acquisition.  The
+ * stack's nrof is authoritative: segments are reconciled with it whenever
+ * they are read (see object_custody_segments_reconcile()). */
 #define OBJECT_CUSTODY_PROVENANCE_MAX_SEGMENTS 8
 #define OBJECT_CUSTODY_PROVENANCE_MAX_LENGTH 4096
 #define OBJECT_CUSTODY_UNKNOWN_LINEAGE "legacy:unknown"
@@ -691,6 +693,45 @@ static bool object_custody_segments_bound(object_custody_segment_t *segments, si
     return object_custody_segments_normalize(segments, count);
 }
 
+/* Make normalized segments describe exactly total units.  Some writers change
+ * nrof without the segments (coin payments and bank deposits, script count
+ * adjustments, stacks saved before the bound fold whose ninth lineage was
+ * refused), so the segments may cover less or more than the stack.  A
+ * shortfall is custody of unknown origin; an excess comes off the end of the
+ * list, as object_custody_provenance_remove() takes quantity.  segments must
+ * have room for one segment more than *count. */
+static bool object_custody_segments_reconcile(object_custody_segment_t *segments,
+                                              size_t *count,
+                                              uint32_t total) {
+    uint64_t sum = 0;
+    for (size_t i = 0; i < *count; i++) {
+        sum += segments[i].quantity;
+    }
+    if (sum == total) {
+        return true;
+    }
+    if (sum < total) {
+        snprintf(segments[*count].lineage,
+                 sizeof(segments[*count].lineage),
+                 "%s",
+                 OBJECT_CUSTODY_UNKNOWN_LINEAGE);
+        segments[(*count)++].quantity = total - (uint32_t)sum;
+        return object_custody_segments_normalize(segments, count) &&
+               object_custody_segments_bound(segments, count);
+    }
+    uint64_t excess = sum - total;
+    for (size_t i = *count; i > 0 && excess != 0; i--) {
+        uint32_t take = (uint32_t)MIN(excess, (uint64_t)segments[i - 1].quantity);
+        segments[i - 1].quantity -= take;
+        excess -= take;
+    }
+    return object_custody_segments_normalize(segments, count);
+}
+
+/* Read op's segments, reconciled with its current nrof.  segments needs room
+ * for OBJECT_CUSTODY_PROVENANCE_MAX_SEGMENTS.  Because nrof is the reference,
+ * every segment update (merge, add, remove, split) must run before the caller
+ * changes nrof; reading afterwards would reconcile against the new count. */
 static bool object_custody_segments_read(const object *op,
                                          object_custody_segment_t *segments,
                                          size_t *count) {
@@ -715,6 +756,8 @@ static bool object_custody_segments_read(const object *op,
 
     char encoded[OBJECT_CUSTODY_PROVENANCE_MAX_LENGTH];
     snprintf(encoded, sizeof(encoded), "%s", op->custody_provenance);
+    /* One spare segment for a shortfall before the bound folds it. */
+    object_custody_segment_t parsed[OBJECT_CUSTODY_PROVENANCE_MAX_SEGMENTS + 1];
     char *save = NULL;
     for (char *token = strtok_r(encoded, "|", &save); token != NULL;
          token = strtok_r(NULL, "|", &save)) {
@@ -740,12 +783,17 @@ static bool object_custody_segments_read(const object *op,
             return false;
         }
 
-        snprintf(segments[*count].lineage, sizeof(segments[*count].lineage), "%s", token);
-        segments[*count].quantity = (uint32_t)quantity;
+        snprintf(parsed[*count].lineage, sizeof(parsed[*count].lineage), "%s", token);
+        parsed[*count].quantity = (uint32_t)quantity;
         (*count)++;
     }
 
-    return *count != 0 && object_custody_segments_normalize(segments, count);
+    if (*count == 0 || !object_custody_segments_normalize(parsed, count) ||
+        !object_custody_segments_reconcile(parsed, count, MAX(1, op->nrof))) {
+        return false;
+    }
+    memcpy(segments, parsed, *count * sizeof(*segments));
+    return true;
 }
 
 static bool object_custody_segments_write(object *op,
@@ -836,6 +884,8 @@ static bool object_custody_provenance_can_merge(const object *left, const object
     return object_custody_segments_for_merge(left, right, segments, &count);
 }
 
+/* Call before adding source->nrof to target->nrof: both sides are reconciled
+ * with their current counts. */
 static bool object_custody_provenance_merge(object *target, const object *source) {
     object_custody_segment_t segments[OBJECT_CUSTODY_PROVENANCE_MAX_SEGMENTS];
     size_t count;
@@ -3546,6 +3596,16 @@ object_set_nrof_reason(object *op, uint32_t nrof, const char *reason, object **s
         object_custody_apply(op, &transaction);
     }
 
+    /* Adjust the segments while nrof still holds the quantity they are
+     * reconciled with. */
+    if (journal) {
+        bool provenance_ok = after > before
+                                 ? object_custody_provenance_add(op, transaction.lineage, after - before)
+                                 : object_custody_provenance_remove(op, before - after);
+        if (!provenance_ok) {
+            LOG(ERROR, "Could not update custody provenance for %s.", object_get_str(op));
+        }
+    }
     *survivor_out = op;
     if (!QUERY_FLAG(op, FLAG_REMOVED) && op->env != NULL) {
         if (after > before) {
@@ -3555,14 +3615,6 @@ object_set_nrof_reason(object *op, uint32_t nrof, const char *reason, object **s
         }
     }
     op->nrof = nrof;
-    if (journal) {
-        bool provenance_ok = after > before
-                                 ? object_custody_provenance_add(op, transaction.lineage, after - before)
-                                 : object_custody_provenance_remove(op, before - after);
-        if (!provenance_ok) {
-            LOG(ERROR, "Could not update custody provenance for %s.", object_get_str(op));
-        }
-    }
     esrv_update_item(UPD_NAME | UPD_NROF, op);
     if (!journal) {
         return OBJECT_SEMANTIC_COMMITTED;

@@ -1942,6 +1942,96 @@ START_TEST(test_coins_from_many_sources_share_one_stack) {
 }
 END_TEST
 
+/* Sum the quantities of an object's lineage@quantity|... custody segments. */
+static uint64_t coin_custody_total(const object *coins) {
+    uint64_t total = 0;
+    const char *provenance = coins->custody_provenance;
+    for (const char *at = provenance != NULL ? strchr(provenance, '@') : NULL; at != NULL;
+         at = strchr(at + 1, '@')) {
+        total += strtoull(at + 1, NULL, 10);
+    }
+    return total;
+}
+
+/* A script adjustment raises a coin stack's count, and a payment and a bank
+ * deposit lower it, without updating its custody segments.  Later partial
+ * splits and decreases still move exactly the requested coins. */
+START_TEST(test_coin_custody_follows_adjusted_counts) {
+    mapstruct *map;
+    object *pl;
+    check_setup_env_pl(&map, &pl);
+
+    char directory[] = "/tmp/atrinik-gameplay-journal-coin-drift-XXXXXX";
+    ck_assert_ptr_ne(mkdtemp(directory), NULL);
+    const gameplay_journal_profile_t profile = {
+        .id = "legacy-unknown",
+        .schema = 0,
+        .digest = "unknown",
+        .effective_axes = "unknown",
+    };
+    ck_assert(gameplay_journal_init(directory, "server", &profile));
+
+    /* Three loot pickups give the stack tracked lineages. */
+    for (uint32_t i = 1; i <= 3; i++) {
+        object *loot = arch_get("coppercoin");
+        loot->nrof = 2 * i;
+        loot->x = pl->x;
+        loot->y = pl->y;
+        loot = object_insert_map(loot, map, NULL, INS_NO_MERGE);
+        pick_up(pl, loot, 0);
+    }
+    object *coins = object_find_type(pl, MONEY);
+    ck_assert_ptr_ne(coins, NULL);
+    ck_assert_uint_eq(coins->nrof, 12);
+    ck_assert_uint_eq(coin_custody_total(coins), 12);
+
+    /* Raised count: a partial split takes only the requested coins.  Each
+     * writer below leaves the saved segments as they were, so the later
+     * operations exercise the reconciliation. */
+    ck_assert_int_eq(shop_set_coin_nrof_reason(coins, 30, "test.coin-adjust"),
+                     OBJECT_SEMANTIC_COMMITTED);
+    ck_assert_uint_eq(coins->nrof, 30);
+    ck_assert_uint_eq(coin_custody_total(coins), 12);
+    object *part = object_stack_get(coins, 20);
+    ck_assert_ptr_ne(part, coins);
+    ck_assert_uint_eq(part->nrof, 20);
+    ck_assert_uint_eq(coins->nrof, 10);
+    ck_assert_uint_eq(coin_custody_total(part), 20);
+    ck_assert_uint_eq(coin_custody_total(coins), 10);
+    ck_assert_ptr_eq(object_insert_into(part, pl, 0), coins);
+    ck_assert_uint_eq(coins->nrof, 30);
+    ck_assert_uint_eq(coin_custody_total(coins), 30);
+
+    /* Lowered by a payment: a decrease leaves segments for what remains. */
+    ck_assert(shop_pay(pl, 25));
+    coins = object_find_type(pl, MONEY);
+    ck_assert_ptr_ne(coins, NULL);
+    ck_assert_uint_eq(coins->nrof, 5);
+    ck_assert_uint_eq(coin_custody_total(coins), 30);
+    ck_assert_ptr_eq(object_decrease(coins, 2), coins);
+    ck_assert_uint_eq(coins->nrof, 3);
+    ck_assert_uint_eq(coin_custody_total(coins), 3);
+
+    /* Lowered by a bank deposit: a split divides what remains. */
+    int64_t value;
+    ck_assert_int_eq(bank_deposit(pl, "1 copper", &value), BANK_SUCCESS);
+    ck_assert_int_eq(value, 1);
+    coins = object_find_type(pl, MONEY);
+    ck_assert_ptr_ne(coins, NULL);
+    ck_assert_uint_eq(coins->nrof, 2);
+    ck_assert_uint_eq(coin_custody_total(coins), 3);
+    part = object_stack_get(coins, 1);
+    ck_assert_ptr_ne(part, coins);
+    ck_assert_uint_eq(coin_custody_total(part), 1);
+    ck_assert_uint_eq(coin_custody_total(coins), 1);
+    object_destroy(part);
+
+    gameplay_journal_deinit();
+    remove_fixture(directory);
+    object_destroy(pl);
+}
+END_TEST
+
 START_TEST(test_semantic_commit_failure_remains_reconcilable) {
     mapstruct *map;
     object *pl;
@@ -2892,6 +2982,7 @@ static Suite *suite(void) {
     tcase_add_test(tc_core, test_append_failure_disables_journal);
     tcase_add_test(tc_core, test_semantic_item_shop_and_bank_producers);
     tcase_add_test(tc_core, test_coins_from_many_sources_share_one_stack);
+    tcase_add_test(tc_core, test_coin_custody_follows_adjusted_counts);
     tcase_add_test(tc_core, test_semantic_commit_failure_remains_reconcilable);
     tcase_add_test(tc_core, test_item_terminal_failures_report_ambiguity);
     tcase_add_test(tc_core, test_shop_purchase_terminal_failure_keeps_authoritative_state);
