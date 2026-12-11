@@ -36,6 +36,31 @@
 #include <light.h>
 #include <arch.h>
 #include <object_methods.h>
+#include <toolkit/light_profile.h>
+
+/**
+ * Get the strength a light glows with while lit.
+ *
+ * The light's magic bonus ("+N") raises its authored strength by N, up to the
+ * strongest light profile, and a curse dims it, but never to nothing.
+ * Darkness sources and lights already at or beyond those bounds keep their
+ * authored strength.
+ * @param op
+ * The light.
+ * @return
+ * Glow radius to use while lit.
+ */
+static int8_t light_apply_lit_glow(const object *op) {
+    int glow = op->last_sp;
+
+    if (glow > 0 && op->magic > 0 && glow < LIGHT_PROFILE_SOURCE_MAX) {
+        glow = MIN(glow + op->magic, LIGHT_PROFILE_SOURCE_MAX);
+    } else if (glow > 1 && op->magic < 0) {
+        glow = MAX(glow + op->magic, 1);
+    }
+
+    return (int8_t)glow;
+}
 
 /** @copydoc object_methods_t::apply_func */
 static int apply_func(object *op, object *applier, int aflags) {
@@ -94,7 +119,7 @@ static int apply_func(object *op, object *applier, int aflags) {
         if (op->map != NULL) {
             light_source_prepare_change();
         }
-        op->glow_radius = op->last_sp;
+        op->glow_radius = light_apply_lit_glow(op);
 
         if (op->map != NULL) {
             adjust_light_source_color(op->map, op->x, op->y, op->glow_radius, op->light_color, 1);

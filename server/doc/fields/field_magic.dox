@@ -81,6 +81,23 @@
 	</tr>
 	<tr>
 		<td>
+@ref page_type_35
+		</td><td>		&lt;Magic bonus&gt; works just like ac, except that it can be
+		improved by "scrolls of Enchant Armour" or reduced by acid. It adds
+		to the wearer's armour class even when the pants have no
+		&lt;armour class&gt; of their own.</td>
+	</tr>
+	<tr>
+		<td>
+@ref page_type_74
+		</td><td>		&lt;Magic bonus&gt; makes the light glow stronger while lit: it
+		is added to the &lt;glow radius&gt; the light is lit with, up to the
+		strongest light profile. A negative (cursed) &lt;magic bonus&gt;
+		dims the light, but never puts it out. Darkness sources are not
+		affected.</td>
+	</tr>
+	<tr>
+		<td>
 @ref page_type_158
 		</td><td>			&lt;Infection range&gt; sets the range at which infection may
 			occur. If positive, the &lt;infection range&gt; is level
