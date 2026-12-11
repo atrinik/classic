@@ -53,9 +53,10 @@ update (a split, decrease or merge, or an item count adjustment through
 `object_set_nrof_reason()`) first reconciles the segments with the count,
 before the count changes: a shortfall becomes `legacy:unknown` (folded by the
 same bound) and an excess comes off the end of the lineage-ordered list, the
-same way a decrease takes quantity. Partial pickups, drops and sales therefore move exactly the
-requested quantity. The saved string is corrected the next time the stack's
-segments change, so `/custody` can show an unreconciled string until then.
+same way a decrease takes quantity. Partial pickups, drops and sales therefore
+move exactly the requested quantity. The saved string is corrected the next
+time the stack's segments change, so `/custody` can show an unreconciled string
+until then.
 
 Currency outputs tagged with `currency:<transaction>` remain merge barriers
 until the journal transaction retires the tag. This keeps ambiguous or
