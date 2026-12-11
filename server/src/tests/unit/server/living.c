@@ -320,6 +320,18 @@ START_TEST(test_monster_living_speed_is_not_player_clamped) {
 }
 END_TEST
 
+/* Take off every armour piece the player wears, such as the dummy player's
+ * starting armour, sandals and pants, so each test starts from bare slots. */
+static void take_off_armour(object *pl) {
+    for (object *tmp = pl->inv; tmp != NULL; tmp = tmp->below) {
+        if (IS_ARMOR(tmp)) {
+            CLEAR_FLAG(tmp, FLAG_APPLIED);
+        }
+    }
+
+    living_update_player(pl);
+}
+
 static object *wear_magic_item(object *wearer, const char *archname, int8_t magic) {
     object *item = arch_get(archname);
     item->magic = magic;
@@ -336,19 +348,20 @@ START_TEST(test_armour_magic_counts_as_ac_without_base_ac) {
     static const struct {
         const char *archname;
         uint8_t type;
+        int slot;
     } pieces[] = {
-        {"cape", CLOAK},
-        {"gloves", GLOVES},
-        {"sandals", BOOTS},
-        {"girdle", GIRDLE},
-        {"hat_feather", HELMET},
-        {"pants_blue", PANTS},
+        {"cape", CLOAK, PLAYER_EQUIP_CLOAK},
+        {"gloves", GLOVES, PLAYER_EQUIP_GAUNTLETS},
+        {"sandals", BOOTS, PLAYER_EQUIP_BOOTS},
+        {"girdle", GIRDLE, PLAYER_EQUIP_BELT},
+        {"hat_feather", HELMET, PLAYER_EQUIP_HELM},
+        {"pants_blue", PANTS, PLAYER_EQUIP_PANTS},
     };
     mapstruct *map;
     object *pl;
 
     check_setup_env_pl(&map, &pl);
-    living_update_player(pl);
+    take_off_armour(pl);
     int16_t expected_ac = pl->stats.ac;
 
     for (size_t i = 0; i < arraysize(pieces); i++) {
@@ -363,6 +376,7 @@ START_TEST(test_armour_magic_counts_as_ac_without_base_ac) {
                       piece->stats.ac);
 
         living_update_player(pl);
+        ck_assert_ptr_eq(CONTR(pl)->equipment[pieces[i].slot], piece);
         expected_ac += 2;
         ck_assert_msg(pl->stats.ac == expected_ac,
                       "+2 %s: AC %d, expected %d",
@@ -378,12 +392,13 @@ START_TEST(test_armour_magic_still_adds_to_base_ac) {
     object *pl;
 
     check_setup_env_pl(&map, &pl);
-    living_update_player(pl);
+    take_off_armour(pl);
     int16_t base_ac = pl->stats.ac;
 
     object *helm = wear_magic_item(pl, "helm_iron", 3);
     ck_assert_int_gt(helm->stats.ac, 0);
     living_update_player(pl);
+    ck_assert_ptr_eq(CONTR(pl)->equipment[PLAYER_EQUIP_HELM], helm);
     ck_assert_int_eq(pl->stats.ac, base_ac + helm->stats.ac + 3);
 }
 END_TEST
@@ -393,13 +408,14 @@ START_TEST(test_cursed_armour_magic_lowers_ac_without_base_ac) {
     object *pl;
 
     check_setup_env_pl(&map, &pl);
-    living_update_player(pl);
+    take_off_armour(pl);
     int16_t base_ac = pl->stats.ac;
 
     object *robe = wear_magic_item(pl, "robe", -2);
     ck_assert_int_eq(robe->stats.ac, 0);
     ck_assert(QUERY_FLAG(robe, FLAG_CURSED));
     living_update_player(pl);
+    ck_assert_ptr_eq(CONTR(pl)->equipment[PLAYER_EQUIP_CLOAK], robe);
     ck_assert_int_eq(pl->stats.ac, base_ac - 2);
 }
 END_TEST
@@ -417,6 +433,8 @@ START_TEST(test_non_armour_magic_does_not_become_ac) {
     living_update_player(pl);
     int16_t plain_ac = pl->stats.ac;
     int16_t plain_wc = pl->stats.wc;
+
+    ck_assert_ptr_eq(CONTR(pl)->equipment[PLAYER_EQUIP_WEAPON], sword);
 
     sword->magic = 2;
     living_update_player(pl);
