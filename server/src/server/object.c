@@ -2980,6 +2980,16 @@ object *object_insert_into(object *op, object *where, int flag) {
 
     CLEAR_FLAG(op, FLAG_REMOVED);
 
+    /* Coins delivered to the floor for an overweight player are flagged
+     * unique so the map keeps them (shop_insert_coin_stacks()). Only a map's
+     * top-level objects use that flag, so coins in any inventory drop it and
+     * stack with other coins; this also mends coins saved with it. Pending
+     * currency outputs keep it: they stay merge barriers until their
+     * transaction retires them. */
+    if (op->type == MONEY && !object_custody_has_pending_currency(op)) {
+        CLEAR_FLAG(op, FLAG_UNIQUE);
+    }
+
     if (!QUERY_FLAG(op, FLAG_SYS_OBJECT)) {
         if (!(flag & INS_NO_MERGE)) {
             for (object *tmp = where->inv; tmp != NULL; tmp = tmp->below) {

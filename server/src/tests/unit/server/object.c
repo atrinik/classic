@@ -676,6 +676,53 @@ START_TEST(test_object_custody_quantity_provenance) {
         ck_assert_uint_le(segments, 8);
     }
     object_destroy(sack);
+
+    /* Exactly eight combined segments need no aggregate. */
+    object *exact = arch_get("bolt");
+    exact->nrof = 3;
+    FREE_AND_COPY_HASH(exact->custody_provenance, "item:p@1|item:q@1|item:r@1");
+    object *exact_more = arch_get("bolt");
+    exact_more->nrof = 5;
+    FREE_AND_COPY_HASH(exact_more->custody_provenance,
+                       "item:s@1|item:t@1|item:u@1|item:v@1|item:w@1");
+    sack = arch_get("sack");
+    exact = object_insert_into(exact, sack, 0);
+    ck_assert_ptr_eq(object_insert_into(exact_more, sack, 0), exact);
+    ck_assert_str_eq(exact->custody_provenance,
+                     "item:p@1|item:q@1|item:r@1|item:s@1|item:t@1|item:u@1|item:v@1|item:w@1");
+
+    /* Aggregates on both sides combine into one segment. */
+    object *aggregate_one = arch_get("bolt");
+    aggregate_one->nrof = 6;
+    FREE_AND_COPY_HASH(aggregate_one->custody_provenance, "custody:aggregate@5|item:x@1");
+    object *aggregate_two = arch_get("bolt");
+    aggregate_two->nrof = 9;
+    FREE_AND_COPY_HASH(aggregate_two->custody_provenance, "custody:aggregate@7|item:y@2");
+    object *aggregates = arch_get("sack");
+    aggregate_one = object_insert_into(aggregate_one, aggregates, 0);
+    ck_assert_ptr_eq(object_insert_into(aggregate_two, aggregates, 0), aggregate_one);
+    ck_assert_uint_eq(aggregate_one->nrof, 15);
+    ck_assert_str_eq(aggregate_one->custody_provenance, "custody:aggregate@12|item:x@1|item:y@2");
+    object_destroy(aggregates);
+    object_destroy(sack);
+
+    /* Raising a stack's count adds the adjustment to its own lineage, which
+     * an earlier fold may have removed from the list: the ninth segment folds
+     * instead of leaving the added quantity untracked. */
+    object *adjusted = arch_get("bolt");
+    adjusted->nrof = 36;
+    FREE_AND_COPY_HASH(adjusted->custody_lineage, "item:own");
+    FREE_AND_COPY_HASH(adjusted->custody_provenance,
+                       "item:1@1|item:2@2|item:3@3|item:4@4|item:5@5|item:6@6|item:7@7|item:8@8");
+    adjusted = object_insert_into(adjusted, player, INS_NO_MERGE);
+    object *survivor = NULL;
+    ck_assert_int_eq(object_set_nrof_reason(adjusted, 38, "test.custody-adjust", &survivor),
+                     OBJECT_SEMANTIC_COMMITTED);
+    ck_assert_ptr_eq(survivor, adjusted);
+    ck_assert_uint_eq(adjusted->nrof, 38);
+    ck_assert_str_eq(adjusted->custody_provenance,
+                     "custody:aggregate@3|item:2@2|item:3@3|item:4@4|item:5@5|item:6@6|"
+                     "item:7@7|item:8@8");
     object_destroy(player);
 }
 END_TEST
@@ -1400,6 +1447,34 @@ START_TEST(test_object_split_custody_stacks_merge_on_load) {
     ck_assert_ptr_eq(ob->inv->below, NULL);
     ck_assert_uint_eq(ob->inv->nrof, 52);
     ck_assert_str_eq(ob->inv->custody_provenance, expected);
+    object_destroy(ob);
+
+    /* Coins saved with the floor-delivery unique flag drop it when loaded
+     * into a container and stack; a pending currency output keeps it. */
+    ob = object_load_str("arch sack\n"
+                         "arch coppercoin\nnrof 6\nunique 1\nend\n"
+                         "arch coppercoin\nnrof 4\nend\n"
+                         "arch coppercoin\nnrof 2\nunique 1\n"
+                         "custody_lineage currency:pending\nend\n"
+                         "end\n");
+    ck_assert_ptr_ne(ob, NULL);
+    size_t stacks = 0;
+    object *settled = NULL, *pending = NULL;
+    for (object *tmp = ob->inv; tmp != NULL; tmp = tmp->below) {
+        stacks++;
+        if (tmp->custody_lineage != NULL) {
+            pending = tmp;
+        } else {
+            settled = tmp;
+        }
+    }
+    ck_assert_uint_eq(stacks, 2);
+    ck_assert_ptr_ne(settled, NULL);
+    ck_assert_uint_eq(settled->nrof, 10);
+    ck_assert(!QUERY_FLAG(settled, FLAG_UNIQUE));
+    ck_assert_ptr_ne(pending, NULL);
+    ck_assert_uint_eq(pending->nrof, 2);
+    ck_assert(QUERY_FLAG(pending, FLAG_UNIQUE));
     object_destroy(ob);
 }
 END_TEST

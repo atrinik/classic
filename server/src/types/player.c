@@ -2559,13 +2559,6 @@ static object *get_pickup_object(object *pl, object *op, int nrof) {
                          shop_get_cost_string_item(op, COST_BUY));
     } else {
         op = object_stack_get_removed(op, nrof);
-        /* Coins delivered to the floor for an overweight player are flagged
-         * unique so the map keeps them (shop_insert_coin_stacks()). Carried
-         * coins need no such flag, and keeping it would stop them stacking
-         * with the player's other coins. */
-        if (op->type == MONEY) {
-            CLEAR_FLAG(op, FLAG_UNIQUE);
-        }
 
         if (QUERY_FLAG(op, FLAG_UNPAID)) {
             draw_info_format(COLOR_WHITE,
