@@ -25,21 +25,35 @@ persistent lineage.
 Movement between a player's inventory, open containers, or nested containers is
 not a custody transfer. A container and all of its contents retain their own
 records when it moves. A partial stack receives an exact quantity slice of its
-lineage segments on split/copy. Equivalent gameplay objects may merge even when
+lineage segments on split/copy. Equivalent gameplay objects merge even when
 their hidden custody fields differ: the server combines their bounded,
 deterministic quantity-bearing segments instead of making audit metadata
 fragment the inventory. The private `custody_provenance` save field uses
-`lineage@quantity|lineage@quantity` and retains up to eight distinct segments;
-an attempted merge that cannot fit the bound fails closed. Legacy objects with
+`lineage@quantity|lineage@quantity` and retains up to eight distinct segments.
+When a merge or quantity increase brings more lineages together, the seven
+largest segments are kept (equal quantities in lineage order) and the rest,
+`legacy:unknown` included, fold into one `custody:aggregate` segment. The total
+quantity is unchanged and the bound never splits a stack. A folded lineage is
+no longer named by the saved stack; its committed acquisition and transfer
+records stay in the gameplay journal. The custody fields refuse a merge only
+for malformed or arithmetically overflowing provenance and for the pending
+currency tags below. Legacy objects with
 only `custody_lineage` are treated as one segment covering their current
 quantity. An otherwise untracked object merged with a tracked object is
 represented as `legacy:unknown`, preserving the quantity without inventing a
-historical lineage.
+historical lineage. Stacks that an older server saved apart because their
+lineages did not fit the bound merge at the next normal merge point, including
+when the character or container holding them is loaded.
 
 Currency outputs tagged with `currency:<transaction>` remain merge barriers
 until the journal transaction retires the tag. This keeps ambiguous or
 restart-reconciled outputs discoverable by their transaction lineage; once
-settled, the normal segment merge rules apply.
+settled, the normal segment merge rules apply. Coins delivered to the floor
+because the player cannot carry them are flagged unique so the map's
+unique-object component keeps them. Coins use that flag only as a map's
+top-level objects, so coins inserted into any inventory or container drop it,
+including coins loaded from a save, and stack with other coins once any pending
+currency tag is retired.
 
 Objects with no provenance are legacy/unknown. A new observed semantic transfer
 assigns a lineage, but never invents a historical acquirer: `first` is set only

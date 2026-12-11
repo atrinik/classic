@@ -1837,6 +1837,111 @@ START_TEST(test_semantic_item_shop_and_bank_producers) {
 }
 END_TEST
 
+static size_t copper_stacks(object *where, uint64_t *total) {
+    size_t stacks = 0;
+    *total = 0;
+    FOR_INV_PREPARE(where, tmp) {
+        if (tmp->type == MONEY && strcmp(tmp->arch->name, "coppercoin") == 0) {
+            stacks++;
+            *total += tmp->nrof;
+        }
+    }
+    FOR_INV_FINISH();
+    return stacks;
+}
+
+/* Copper coins from loot pickups, a bank withdrawal, a currency grant, coins
+ * delivered to the floor and untracked legacy coins all share one stack, no
+ * matter how many custody lineages they carry. */
+START_TEST(test_coins_from_many_sources_share_one_stack) {
+    mapstruct *map;
+    object *pl;
+    check_setup_env_pl(&map, &pl);
+
+    char directory[] = "/tmp/atrinik-gameplay-journal-coin-stacks-XXXXXX";
+    ck_assert_ptr_ne(mkdtemp(directory), NULL);
+    const gameplay_journal_profile_t profile = {
+        .id = "legacy-unknown",
+        .schema = 0,
+        .digest = "unknown",
+        .effective_axes = "unknown",
+    };
+    ck_assert(gameplay_journal_init(directory, "server", &profile));
+    gameplay_journal_counts_reset_for_test();
+
+    /* Bank some untracked coins first so a later withdrawal has a balance. */
+    object *banked = arch_get("coppercoin");
+    banked->nrof = 50;
+    object_insert_into(banked, pl, 0);
+    int64_t value;
+    ck_assert_int_eq(bank_deposit(pl, "all", &value), BANK_SUCCESS);
+    ck_assert_int_eq(value, 50);
+
+    /* Twelve loot pickups, each acquiring a new custody lineage. */
+    CONTR(pl)->count = 0;
+    uint64_t expected = 0;
+    for (uint32_t i = 1; i <= 12; i++) {
+        object *loot = arch_get("coppercoin");
+        loot->nrof = i;
+        loot->x = pl->x;
+        loot->y = pl->y;
+        loot = object_insert_map(loot, map, NULL, INS_NO_MERGE);
+        pick_up(pl, loot, 0);
+        expected += i;
+    }
+    ck_assert_uint_eq(gameplay_journal_committed_count_for_test("item.acquire"), 12);
+
+    ck_assert_int_eq(bank_withdraw(pl, "20 copper", &value), BANK_SUCCESS);
+    expected += 20;
+    ck_assert_int_eq(shop_insert_coins_reason(pl, 7, "test.coin-grant"), OBJECT_SEMANTIC_COMMITTED);
+    expected += 7;
+    object *legacy = arch_get("coppercoin");
+    legacy->nrof = 3;
+    object_insert_into(legacy, pl, 0);
+    expected += 3;
+    uint64_t total;
+    ck_assert_uint_eq(copper_stacks(pl, &total), 1);
+    ck_assert_uint_eq(total, expected);
+
+    /* Coins delivered to the floor while overweight, then picked up. */
+    uint32_t carrying = pl->carrying;
+    pl->carrying = weight_limit[MIN(pl->stats.Str, MAX_STAT)];
+    ck_assert_int_eq(shop_insert_coins_reason(pl, 5, "test.floor-coin-grant"),
+                     OBJECT_SEMANTIC_COMMITTED);
+    pl->carrying = carrying;
+    object *floor_coins = NULL;
+    FOR_MAP_PREPARE(map, pl->x, pl->y, tmp) {
+        if (tmp->type == MONEY) {
+            floor_coins = tmp;
+        }
+    }
+    FOR_MAP_FINISH();
+    ck_assert_ptr_ne(floor_coins, NULL);
+    ck_assert_uint_eq(floor_coins->nrof, 5);
+    ck_assert(QUERY_FLAG(floor_coins, FLAG_UNIQUE));
+    pick_up(pl, floor_coins, 0);
+    expected += 5;
+
+    ck_assert_uint_eq(copper_stacks(pl, &total), 1);
+    ck_assert_uint_eq(total, expected);
+    object *coins = object_find_type(pl, MONEY);
+    ck_assert_ptr_ne(coins, NULL);
+    ck_assert(!QUERY_FLAG(coins, FLAG_UNIQUE));
+    ck_assert_ptr_ne(coins->custody_provenance, NULL);
+    ck_assert_ptr_ne(strstr(coins->custody_provenance, "custody:aggregate@"), NULL);
+    size_t segments = 1;
+    for (const char *sep = strchr(coins->custody_provenance, '|'); sep != NULL;
+         sep = strchr(sep + 1, '|')) {
+        segments++;
+    }
+    ck_assert_uint_le(segments, 8);
+
+    gameplay_journal_deinit();
+    remove_fixture(directory);
+    object_destroy(pl);
+}
+END_TEST
+
 START_TEST(test_semantic_commit_failure_remains_reconcilable) {
     mapstruct *map;
     object *pl;
@@ -2786,6 +2891,7 @@ static Suite *suite(void) {
     tcase_add_test(tc_core, test_real_rotation_and_retention_keep_complete_transactions);
     tcase_add_test(tc_core, test_append_failure_disables_journal);
     tcase_add_test(tc_core, test_semantic_item_shop_and_bank_producers);
+    tcase_add_test(tc_core, test_coins_from_many_sources_share_one_stack);
     tcase_add_test(tc_core, test_semantic_commit_failure_remains_reconcilable);
     tcase_add_test(tc_core, test_item_terminal_failures_report_ambiguity);
     tcase_add_test(tc_core, test_shop_purchase_terminal_failure_keeps_authoritative_state);
