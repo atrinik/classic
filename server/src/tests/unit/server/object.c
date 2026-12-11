@@ -112,6 +112,21 @@ START_TEST(test_return_home_waypoint_reactivation_resets_retry_progress) {
 }
 END_TEST
 
+/* Sum the quantities of an encoded lineage@quantity|... provenance string. */
+static uint64_t custody_provenance_total(const char *provenance, size_t *segments) {
+    uint64_t total = 0;
+    size_t count = 0;
+    for (const char *at = provenance != NULL ? strchr(provenance, '@') : NULL; at != NULL;
+         at = strchr(at + 1, '@')) {
+        total += strtoull(at + 1, NULL, 10);
+        count++;
+    }
+    if (segments != NULL) {
+        *segments = count;
+    }
+    return total;
+}
+
 static size_t invalid_direction_log_count;
 
 static void capture_invalid_direction_log(const char *message) {
@@ -604,14 +619,63 @@ START_TEST(test_object_custody_quantity_provenance) {
     ck_assert_uint_eq(first->nrof, 9);
     ck_assert_ptr_nonnull(strstr(first->custody_provenance, "legacy:unknown@2"));
 
+    /* A ninth lineage still merges: the smallest segments fold into one
+     * aggregate segment and the quantity is conserved. */
+    object *sack = arch_get("sack");
     object *bounded = arch_get("bolt");
-    object *overflow = arch_get("bolt");
+    bounded->nrof = 44;
     FREE_AND_COPY_HASH(bounded->custody_provenance,
-                       "item:1@1|item:2@1|item:3@1|item:4@1|item:5@1|item:6@1|item:7@1|item:8@1");
-    FREE_AND_COPY_HASH(overflow->custody_provenance, "item:9@1");
-    ck_assert(!object_can_merge(bounded, overflow));
-    object_destroy(bounded);
-    object_destroy(overflow);
+                       "item:1@1|item:2@2|item:3@3|item:4@4|item:5@5|item:6@6|item:7@7|item:8@16");
+    bounded = object_insert_into(bounded, sack, 0);
+    object *overflow = arch_get("bolt");
+    overflow->nrof = 9;
+    FREE_AND_COPY_HASH(overflow->custody_provenance, "item:9@9");
+    ck_assert(object_can_merge(bounded, overflow));
+    ck_assert(object_can_merge(overflow, bounded));
+    ck_assert_ptr_eq(object_insert_into(overflow, sack, 0), bounded);
+    ck_assert_uint_eq(bounded->nrof, 53);
+    ck_assert_str_eq(bounded->custody_provenance,
+                     "custody:aggregate@3|item:3@3|item:4@4|item:5@5|item:6@6|item:7@7|"
+                     "item:8@16|item:9@9");
+    ck_assert_uint_eq(custody_provenance_total(bounded->custody_provenance, NULL), 53);
+
+    /* The existing aggregate absorbs later overflow; it is never duplicated
+     * or evicted itself. */
+    object *more = arch_get("bolt");
+    more->nrof = 1;
+    FREE_AND_COPY_HASH(more->custody_provenance, "item:10@1");
+    ck_assert_ptr_eq(object_insert_into(more, sack, 0), bounded);
+    ck_assert_uint_eq(bounded->nrof, 54);
+    ck_assert_str_eq(bounded->custody_provenance,
+                     "custody:aggregate@4|item:3@3|item:4@4|item:5@5|item:6@6|item:7@7|"
+                     "item:8@16|item:9@9");
+
+    /* Two full segment lists merge into one bounded list. */
+    object *full = arch_get("bolt");
+    full->nrof = 36;
+    FREE_AND_COPY_HASH(full->custody_provenance,
+                       "item:a@1|item:b@2|item:c@3|item:d@4|item:e@5|item:f@6|item:g@7|item:h@8");
+    ck_assert_ptr_eq(object_insert_into(full, sack, 0), bounded);
+    ck_assert_uint_eq(bounded->nrof, 90);
+    size_t segments;
+    ck_assert_uint_eq(custody_provenance_total(bounded->custody_provenance, &segments), 90);
+    ck_assert_uint_eq(segments, 8);
+    ck_assert_str_eq(bounded->custody_provenance,
+                     "custody:aggregate@31|item:6@6|item:7@7|item:8@16|item:9@9|item:f@6|"
+                     "item:g@7|item:h@8");
+
+    /* Split and re-merge cycles conserve quantity and stay bounded. */
+    for (int cycle = 0; cycle < 4; cycle++) {
+        object *part = object_stack_get(bounded, 17);
+        ck_assert_ptr_ne(part, bounded);
+        ck_assert_uint_eq(custody_provenance_total(part->custody_provenance, NULL), 17);
+        ck_assert_uint_eq(custody_provenance_total(bounded->custody_provenance, NULL), 73);
+        ck_assert_ptr_eq(object_insert_into(part, sack, 0), bounded);
+        ck_assert_uint_eq(bounded->nrof, 90);
+        ck_assert_uint_eq(custody_provenance_total(bounded->custody_provenance, &segments), 90);
+        ck_assert_uint_le(segments, 8);
+    }
+    object_destroy(sack);
     object_destroy(player);
 }
 END_TEST
@@ -1305,6 +1369,41 @@ START_TEST(test_object_load_str) {
 }
 END_TEST
 
+/* Coin stacks that an older server saved apart because their lineages did not
+ * fit together merge when the save is loaded, and the bounded result survives
+ * another save and load. */
+START_TEST(test_object_split_custody_stacks_merge_on_load) {
+    object *ob = object_load_str("arch sack\n"
+                                 "arch coppercoin\nnrof 40\ncustody_lineage item:a1\n"
+                                 "custody_provenance item:a1@5|item:a2@5|item:a3@5|item:a4@5|"
+                                 "item:a5@5|item:a6@5|item:a7@5|item:a8@5\nend\n"
+                                 "arch coppercoin\nnrof 12\ncustody_lineage item:b1\n"
+                                 "custody_provenance item:b1@3|item:b2@3|item:b3@3|item:b4@3\n"
+                                 "end\n"
+                                 "end\n");
+    ck_assert_ptr_ne(ob, NULL);
+    ck_assert_ptr_ne(ob->inv, NULL);
+    ck_assert_ptr_eq(ob->inv->below, NULL);
+    ck_assert_uint_eq(ob->inv->nrof, 52);
+    const char *expected = "custody:aggregate@17|item:a1@5|item:a2@5|item:a3@5|item:a4@5|"
+                           "item:a5@5|item:a6@5|item:a7@5";
+    ck_assert_str_eq(ob->inv->custody_provenance, expected);
+
+    StringBuffer *sb = stringbuffer_new();
+    object_dump_rec(ob, sb);
+    char *dump = stringbuffer_finish(sb);
+    object_destroy(ob);
+    ob = object_load_str(dump);
+    free(dump);
+    ck_assert_ptr_ne(ob, NULL);
+    ck_assert_ptr_ne(ob->inv, NULL);
+    ck_assert_ptr_eq(ob->inv->below, NULL);
+    ck_assert_uint_eq(ob->inv->nrof, 52);
+    ck_assert_str_eq(ob->inv->custody_provenance, expected);
+    object_destroy(ob);
+}
+END_TEST
+
 START_TEST(test_object_stable_identity_lookup) {
     for (int i = 0; i < NROFREALSPELLS; i++) {
         ck_assert_int_eq(spell_index_from_id(spells[i].id), i);
@@ -1984,6 +2083,7 @@ static Suite *suite(void) {
     tcase_add_test(tc_core, test_object_can_pick);
     tcase_add_test(tc_core, test_object_clone);
     tcase_add_test(tc_core, test_object_load_str);
+    tcase_add_test(tc_core, test_object_split_custody_stacks_merge_on_load);
     tcase_add_test(tc_core, test_object_stable_identity_lookup);
     tcase_add_test(tc_core, test_object_stable_identity_serialization);
     tcase_add_test(tc_core, test_object_stable_identity_validation);
