@@ -1450,7 +1450,8 @@ START_TEST(test_object_split_custody_stacks_merge_on_load) {
     object_destroy(ob);
 
     /* Coins saved with the floor-delivery unique flag drop it when loaded
-     * into a container and stack; a pending currency output keeps it. */
+     * into a container and stack; a pending currency output drops it too but
+     * stays apart until its tag is retired. */
     ob = object_load_str("arch sack\n"
                          "arch coppercoin\nnrof 6\nunique 1\nend\n"
                          "arch coppercoin\nnrof 4\nend\n"
@@ -1474,7 +1475,13 @@ START_TEST(test_object_split_custody_stacks_merge_on_load) {
     ck_assert(!QUERY_FLAG(settled, FLAG_UNIQUE));
     ck_assert_ptr_ne(pending, NULL);
     ck_assert_uint_eq(pending->nrof, 2);
-    ck_assert(QUERY_FLAG(pending, FLAG_UNIQUE));
+    ck_assert(!QUERY_FLAG(pending, FLAG_UNIQUE));
+    /* Retiring the tag (shop_currency_tag_retire_inventory()) lets it merge. */
+    FREE_AND_CLEAR_HASH(pending->custody_lineage);
+    ck_assert_ptr_eq(object_merge(pending), settled);
+    ck_assert_uint_eq(settled->nrof, 12);
+    ck_assert_ptr_eq(ob->inv, settled);
+    ck_assert_ptr_eq(settled->below, NULL);
     object_destroy(ob);
 }
 END_TEST

@@ -50,10 +50,10 @@ until the journal transaction retires the tag. This keeps ambiguous or
 restart-reconciled outputs discoverable by their transaction lineage; once
 settled, the normal segment merge rules apply. Coins delivered to the floor
 because the player cannot carry them are flagged unique so the map's
-unique-object component keeps them. Only a map's top-level objects use that
-flag, so coins inserted into any inventory or container drop it, including
-coins loaded from a save, and stack with other coins. Coins with a pending
-currency tag keep it until the tag is retired.
+unique-object component keeps them. Coins use that flag only as a map's
+top-level objects, so coins inserted into any inventory or container drop it,
+including coins loaded from a save, and stack with other coins once any pending
+currency tag is retired.
 
 Objects with no provenance are legacy/unknown. A new observed semantic transfer
 assigns a lineage, but never invents a historical acquirer: `first` is set only
