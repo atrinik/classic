@@ -17,32 +17,32 @@
     "selected": {
       "repository": "atrinik/content",
       "branch": "main",
-      "tag": "v1.21.0",
-      "commit": "d58363aa65d96e98e1508b455221f7a7cfeb2c76",
-      "release_version": "1.21.0",
+      "tag": "v1.37.0",
+      "commit": "dcb958d428ff0af6743b7683099af0deb6052fc6",
+      "release_version": "1.37.0",
       "artifact": {
         "content_format": "classic-ads-v1",
         "format": "atrinik-classic-runtime-content-v1",
-        "url": "https://github.com/atrinik/content/releases/download/v1.21.0/atrinik-content-1.21.0-classic-runtime.tar.gz",
-        "sha256": "228a65b35d58b43c32193db6dc4f049d0566ccf0012c6e370dc26f2ebac3bc01",
+        "url": "https://github.com/atrinik/content/releases/download/v1.37.0/atrinik-content-1.37.0-classic-runtime.tar.gz",
+        "sha256": "3c4026296bb7da7f7223347a1c037b7ed2b7d75095140db2b50db6422cfe2758",
         "manifest": {
           "path": "manifest.json",
-          "sha256": "b7e807eee1ee23aee4af7e10982ce67baf106bea7af10ad54e28cb27c7f5ab70",
-          "size": 750399,
-          "files_sha256": "7cc76f24f9f7231a15f643d133d5d2bfd3c1a75e4fe3362033772b0f0dbd10ed"
+          "sha256": "8c7e38e6d659f394cda453a9d42c4b2e6b4f97d99a37aaec5475b81cf05672ff",
+          "size": 750398,
+          "files_sha256": "cc3c49099f30c3e4da38d18def378d25f3a6b8cb17f83d00ce6c02e136a1642e"
         },
         "archetypes": {
           "path": "lib/archetypes",
-          "sha256": "857789111473680271f4a8fa522f87e87893b938fd7cd7f22062cc4c31056812",
-          "size": 665709
+          "sha256": "6cf694f72fc6c006e9248ef45fd6910f9cb2b2261689ac7b4920039aff31d960",
+          "size": 679099
         }
       },
       "runtime_manifests": [
         {
-          "release_version": "1.21.0",
-          "sha256": "b7e807eee1ee23aee4af7e10982ce67baf106bea7af10ad54e28cb27c7f5ab70",
-          "size": 750399,
-          "files_sha256": "7cc76f24f9f7231a15f643d133d5d2bfd3c1a75e4fe3362033772b0f0dbd10ed"
+          "release_version": "1.37.0",
+          "sha256": "8c7e38e6d659f394cda453a9d42c4b2e6b4f97d99a37aaec5475b81cf05672ff",
+          "size": 750398,
+          "files_sha256": "cc3c49099f30c3e4da38d18def378d25f3a6b8cb17f83d00ce6c02e136a1642e"
         }
       ]
     },
