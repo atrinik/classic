@@ -330,9 +330,10 @@ Type defined by:
 	<tr>
 		<td>magic bonus</td>
 		<td>@ref obj::magic</td>
-		<td>		If the gloves provide &lt;armour class&gt;, &lt;magic bonus&gt;
-		will increase it. If the gloves have &lt;weapon class&gt;
-		instead, then &lt;magic bonus&gt; will increase that.
+		<td>		&lt;Magic bonus&gt; adds to the wearer's armour class, even when
+		the gloves have no &lt;armour class&gt; of their own. If the gloves
+		also have &lt;weapon class&gt; or damage, &lt;magic bonus&gt;
+		increases those too.
 		</td>
 	</tr>
 	<tr>

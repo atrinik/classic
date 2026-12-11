@@ -9,7 +9,17 @@
 	<tr>
 		<th>Type(s)</th>
 		<th>Description</th>
-	</tr>	<tr>
+	</tr>
+	<tr>
+		<td>
+@ref page_type_74
+		</td><td>		When the light is lit by applying it, &lt;magic bonus&gt; is added to
+		the &lt;glow radius&gt; it is lit with, up to 13, so the light glows
+		stronger. A negative (cursed) &lt;magic bonus&gt; dims the light, but
+		never puts it out. Darkness sources are not affected. A light preset
+		with &lt;light on&gt; keeps that value until it is lit again.</td>
+	</tr>
+	<tr>
 		<td>
 @ref page_type_104
 		</td><td>		&lt;Magic bonus&gt; works just like ac, except that it can be
@@ -58,8 +68,8 @@
 @ref page_type_100
 		</td><td>		&lt;Magic bonus&gt; adds to the wearer's armour class, even when
 		the gloves have no &lt;armour class&gt; of their own. If the gloves
-		also have &lt;weapon class&gt;, &lt;magic bonus&gt; increases that
-		too.</td>
+		also have &lt;weapon class&gt; or damage, &lt;magic bonus&gt;
+		increases those too.</td>
 	</tr>
 	<tr>
 		<td>
@@ -78,23 +88,6 @@
 		</td><td>		&lt;magic bonus&gt; works just like ac, except that it can be
 		improved by "scrolls of Enchant Armour" or reduced by acid. It is
 		less useful than direct armour-class bonus on the shield.</td>
-	</tr>
-	<tr>
-		<td>
-@ref page_type_35
-		</td><td>		&lt;Magic bonus&gt; works just like ac, except that it can be
-		improved by "scrolls of Enchant Armour" or reduced by acid. It adds
-		to the wearer's armour class even when the pants have no
-		&lt;armour class&gt; of their own.</td>
-	</tr>
-	<tr>
-		<td>
-@ref page_type_74
-		</td><td>		&lt;Magic bonus&gt; makes the light glow stronger while lit: it
-		is added to the &lt;glow radius&gt; the light is lit with, up to the
-		strongest light profile. A negative (cursed) &lt;magic bonus&gt;
-		dims the light, but never puts it out. Darkness sources are not
-		affected.</td>
 	</tr>
 	<tr>
 		<td>

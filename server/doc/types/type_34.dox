@@ -336,10 +336,9 @@ Type defined by:
 		improved by "scrolls of Enchant Armour" or reduced by acid. It is
 		less useful than direct armour-class bonus on the helmet.
 
-		Important: &lt;magic bonus&gt; on helmets has no effect if there
-		is no &lt;armour class&gt; set. It only works in combination with
-		&lt;armour class&gt;. Crowns for example typically provide no
-		&lt;amour class&gt;.
+		&lt;Magic bonus&gt; adds to the wearer's armour class even when the
+		helmet has no &lt;armour class&gt; of its own, as crowns and hats
+		typically do.
 		</td>
 	</tr>
 	<tr>
