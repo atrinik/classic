@@ -27,7 +27,8 @@ for index in range(3000):
     if len(packets) != 0:
         raise RuntimeError("s_packets.clear() left packets queued")
 
-# Appended and replaced buffers join the same accounting.
+# Appended and replaced buffers still work; clear() resets the counters, so
+# their accounting is checked by the socket.lowlevel unit suite instead.
 for index in range(3000):
     packets.append(b"staged")
     packets[0] = b"replaced"

@@ -99,7 +99,9 @@ void socket_buffer_append(socket_struct *ns, packet_struct *packet) {
 }
 
 /**
- * Replace one queued packet, keeping the queue's count and bytes.
+ * Replace one queued packet, keeping the queue's count and bytes. Like
+ * socket_buffer_clear(), this is for a queue nothing is writing: replacing
+ * a head that socket_buffer_write() has partly sent misframes the stream.
  * @param ns
  * Socket whose queue holds the packet.
  * @param queued

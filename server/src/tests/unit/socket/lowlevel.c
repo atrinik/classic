@@ -99,6 +99,8 @@ START_TEST(test_clear_returns_the_send_budget) {
     ck_assert_int_eq(cs->state, ST_ZOMBIE);
     ck_assert_uint_ne(cs->packet_queue_rejected, 0);
     socket_buffer_clear(cs);
+    cs->state = ST_PLAYING;
+    cs->packet_queue_rejected = 0;
     object_destroy(pl);
 }
 END_TEST
