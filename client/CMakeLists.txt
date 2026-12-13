@@ -941,6 +941,12 @@ if (BUILD_TESTING)
     target_link_libraries(client-live-movement-input-tests PRIVATE SDL3::SDL3)
     add_test(NAME client-live-movement-input COMMAND client-live-movement-input-tests)
 
+    add_executable(client-window-pace-tests src/tests/window_pace.c)
+    atrinik_configure_target(client-window-pace-tests)
+    target_include_directories(client-window-pace-tests PRIVATE src/include)
+    target_link_libraries(client-window-pace-tests PRIVATE SDL3::SDL3)
+    add_test(NAME client-window-pace COMMAND client-window-pace-tests)
+
     add_executable(client-live-movement-tests
         src/tests/live_movement.c src/client/live_movement_route.c)
     atrinik_configure_target(client-live-movement-tests)
