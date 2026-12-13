@@ -48,7 +48,7 @@
 #include <keybind.h>
 #include <lighting.h>
 #include <main.h>
-#include <live_movement_input.h>
+#include <window_pace.h>
 #include <map.h>
 #include <player.h>
 #include <server_files.h>
@@ -457,10 +457,15 @@ static void sound_background_hook(void) {
     WIDGET_REDRAW_ALL(MPLAYER_ID);
 }
 
-/** Whether the window is available for normal-rate rendering. */
-static bool window_is_active(void) {
-    SDL_WindowFlags flags = SDL_GetWindowFlags(ScreenWindow);
-    return live_movement_window_is_active(flags, live_movement_enabled());
+/** How the main loop paces the window right now. */
+static window_pace_t window_pace(void) {
+    return window_pace_from_flags(SDL_GetWindowFlags(ScreenWindow), live_movement_enabled());
+}
+
+/** Whether the window is visible, so the game animates and presents. A
+ * window behind another application keeps running at its background cap. */
+static bool window_presents(void) {
+    return window_pace_presents(window_pace());
 }
 
 typedef struct presentation_clock {
@@ -491,16 +496,29 @@ static bool presentation_clock_suspend_test(void) {
     success = success && clock.tick == 600;
     presentation_clock_step(&clock, 5050, true);
     success = success && clock.tick == 650;
-    clock =
-        presentation_clock_start(500, live_movement_window_is_active(SDL_WINDOW_INPUT_FOCUS, true));
-    presentation_clock_step(&clock, 600, live_movement_window_is_active(0, true));
-    presentation_clock_step(&clock, 900, live_movement_window_is_active(0, true));
-    success = success && clock.tick == 900;
-    presentation_clock_step(&clock,
-                            1000,
-                            live_movement_window_is_active(SDL_WINDOW_MINIMIZED, true));
-    presentation_clock_step(&clock, 5000, live_movement_window_is_active(0, true));
-    return success && clock.tick == 1000;
+    /* Losing input focus keeps a visible window presenting, in normal play
+     * and under a live movement diagnostic; only minimizing suspends it. */
+    for (int diagnostic = 0; diagnostic <= 1; diagnostic++) {
+        clock = presentation_clock_start(
+            500,
+            window_pace_presents(window_pace_from_flags(SDL_WINDOW_INPUT_FOCUS, diagnostic)));
+        presentation_clock_step(&clock,
+                                600,
+                                window_pace_presents(window_pace_from_flags(0, diagnostic)));
+        presentation_clock_step(&clock,
+                                900,
+                                window_pace_presents(window_pace_from_flags(0, diagnostic)));
+        success = success && clock.tick == 900;
+        presentation_clock_step(
+            &clock,
+            1000,
+            window_pace_presents(window_pace_from_flags(SDL_WINDOW_MINIMIZED, diagnostic)));
+        presentation_clock_step(&clock,
+                                5000,
+                                window_pace_presents(window_pace_from_flags(0, diagnostic)));
+        success = success && clock.tick == 1000;
+    }
+    return success;
 }
 #endif
 
@@ -1335,7 +1353,7 @@ int main(int argc, char *argv[]) {
 
     sound_background_hook_register(sound_background_hook);
 
-    presentation_clock = presentation_clock_start(SDL_GetTicks(), window_is_active());
+    presentation_clock = presentation_clock_start(SDL_GetTicks(), window_presents());
     LastTick = anim_tick = last_frame_ticks = presentation_clock.tick;
     frames = 0;
 
@@ -1354,7 +1372,7 @@ int main(int argc, char *argv[]) {
             break;
         }
 
-        presentation_clock_step(&presentation_clock, SDL_GetTicks(), window_is_active());
+        presentation_clock_step(&presentation_clock, SDL_GetTicks(), window_presents());
         LastTick = presentation_clock.tick;
 
         /* Directory results are published only by the main thread. */
@@ -1427,7 +1445,7 @@ int main(int argc, char *argv[]) {
                     strerror(s_errno),
                     s_errno);
             }
-        } else if (window_is_active()) {
+        } else if (window_presents()) {
             if (LastTick - anim_tick > 125) {
                 anim_tick = LastTick;
                 animate_objects();
@@ -1453,7 +1471,7 @@ int main(int argc, char *argv[]) {
         shared_chat_pilot_sync();
         update = 0;
 
-        if (window_is_active()) {
+        if (window_presents()) {
             if (cpl.state == ST_PLAY) {
                 if (widgets_need_redraw()) {
                     update = 1;
@@ -1588,7 +1606,7 @@ int main(int argc, char *argv[]) {
             draw_info(recording_failed ? COLOR_RED : COLOR_GREEN, recording_notice);
         }
 
-        if (window_is_active()) {
+        if (window_presents()) {
             frames++;
 
             if (LastTick - last_frame_ticks >= 1000) {
@@ -1602,20 +1620,12 @@ int main(int argc, char *argv[]) {
         fps_limit = fps_limits[setting_get_int(OPT_CAT_CLIENT, OPT_FPS_LIMIT)];
 
         uint64_t profile_wait_started = render_profiler_begin();
-        if (fps_limit != 0) {
-            while (1) {
-                if (elapsed_time < 1000 / fps_limit) {
-                    SDL_Delay(MAX(1, 1000 / fps_limit - elapsed_time));
-
-                    if (!window_is_active() && !signals_termination_requested() &&
-                        SDL_GetTicks() - frame_start_time < 1000) {
-                        SDL_PumpEvents();
-                        continue;
-                    }
-                }
-
-                break;
-            }
+        /* A window behind another application keeps running at a modest
+         * cap. A hidden or minimized one still runs ten passes a second,
+         * each draining the usual bounded share of queued server commands. */
+        uint32_t frame_wait = window_pace_wait_ms(window_pace(), (int)fps_limit, elapsed_time);
+        if (frame_wait != 0 && !signals_termination_requested()) {
+            SDL_Delay(frame_wait);
         }
         render_profiler_end(RENDER_PROFILE_WAIT, profile_wait_started);
         render_profiler_end(RENDER_PROFILE_FRAME, profile_frame_started);
