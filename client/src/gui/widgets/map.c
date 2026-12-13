@@ -10277,11 +10277,16 @@ static void send_target(int x, int y, int8_t depth, uint32_t count) {
     socket_send_packet(packet);
 }
 
-/** Exact squared distance, in view cells, from the player's own cell. */
+/**
+ * Exact squared distance from the player, in view cells, counting each
+ * relative level as one cell. The server places the player at width / 2
+ * and height / 2 of every view, odd or even (its mapx_2 and mapy_2).
+ */
 static int map_target_distance_squared(const map_target_struct *target) {
-    int dx = target->x - (map_width - map_width / 2 - 1);
-    int dy = target->y - (map_height - map_height / 2 - 1);
-    return dx * dx + dy * dy;
+    int dx = target->x - map_width / 2;
+    int dy = target->y - map_height / 2;
+    int dz = target->depth;
+    return dx * dx + dy * dy + dz * dz;
 }
 
 /**
@@ -13478,11 +13483,12 @@ typedef struct map_target_distance_case {
     uint32_t count;
 } map_target_distance_case_t;
 
+/** The server's player cell is width / 2, height / 2 (mapx_2, mapy_2). */
 static map_target_struct map_target_distance_case_target(const map_target_distance_case_t *entry) {
     return (map_target_struct){.count = entry->count,
                                .depth = entry->depth,
-                               .x = map_width - map_width / 2 - 1 + entry->dx,
-                               .y = map_height - map_height / 2 - 1 + entry->dy};
+                               .x = map_width / 2 + entry->dx,
+                               .y = map_height / 2 + entry->dy};
 }
 
 static void map_target_distance_case_place(const map_target_distance_case_t *entry) {
@@ -13503,19 +13509,22 @@ static bool map_target_distance_test(void) {
         return false;
     }
     /* Expected cycle order. Neither counts nor collection order follow
-     * distance. Measured from map_width / 2.0 with a truncated square root,
-     * the adjacent north-west enemy tied with enemies two and three cells
-     * away and, by count, sorted after both. */
+     * distance. Measured from map_width / 2.0 with a truncated square root
+     * and without levels, an enemy stacked on another level of the player's
+     * cell came first, and on a 17-wide view the adjacent north-west enemy
+     * tied with enemies two and three cells away. */
     static const map_target_distance_case_t expected[] = {
         {0, 1, 0, 40}, /* adjacent south on the player's level */
         {0, -1, 0, 45}, /* the same distance and level: lower count first */
-        {-1, 0, -1, 15}, /* adjacent, one level away: lower level first */
-        {1, 0, 1, 10},
+        {0, 0, -1, 60}, /* directly below: the same distance, another level */
         {-1, -1, 0, 50}, /* adjacent north-west */
+        {-1, 0, -1, 15}, /* adjacent and one level away: lower level first */
+        {1, 0, 1, 10},
+        {0, 0, 2, 5}, /* two levels straight up */
         {2, 2, 0, 20},
         {3, 1, 0, 30},
     };
-    /* An odd view centres the player; an even view does not. */
+    /* The player cell is width / 2 on odd and even views alike. */
     static const int sizes[] = {17, 16};
 
     map_cell_store_t *saved_levels[MAP2_LEVELS];
@@ -13534,9 +13543,12 @@ static bool map_target_distance_test(void) {
     map_interaction_test_targets = 0;
 
     bool success = true;
+    const char *failed_step = NULL;
+    size_t failed_index = 0;
+    int failed_width = 0;
     for (size_t size = 0; success && size < arraysize(sizes); size++) {
         memset(level_cells, 0, sizeof(level_cells));
-        map_width = map_height = sizes[size];
+        map_width = map_height = failed_width = sizes[size];
         map_cache_origin_x = map_cache_origin_y = 0;
         map_level_mask = (UINT16_C(1) << MAP2_LEVELS) - 1;
         for (size_t index = arraysize(expected); index-- > 0;) {
@@ -13545,8 +13557,10 @@ static bool map_target_distance_test(void) {
 
         UT_array *targets = map_target_collect(0);
         success = utarray_len(targets) == arraysize(expected);
+        failed_step = "collect";
         if (success) {
             utarray_sort(targets, map_target_cmp);
+            failed_step = "sort";
         }
         for (size_t index = 0; success && index < arraysize(expected); index++) {
             const map_target_struct *target =
@@ -13554,25 +13568,38 @@ static bool map_target_distance_test(void) {
             map_target_struct want = map_target_distance_case_target(&expected[index]);
             success = target->x == want.x && target->y == want.y && target->depth == want.depth &&
                       target->count == want.count;
+            failed_index = index;
         }
         utarray_free(targets);
 
         /* The cycle key walks the same order from a fresh connection. */
         memset(&cpl, 0, sizeof(cpl));
+        if (success) {
+            failed_step = "cycle";
+        }
         for (size_t index = 0; success && index < arraysize(expected); index++) {
             map_target_struct want = map_target_distance_case_target(&expected[index]);
             success = map_target_cycle_test_press(0, &want);
             map_target_cycle_test_reply(&want, false);
+            failed_index = index;
         }
         map_target_struct nearest = map_target_distance_case_target(&expected[0]);
-        success = success && map_target_cycle_test_press(0, &nearest);
+        if (success) {
+            failed_index = 0;
+            success = map_target_cycle_test_press(0, &nearest);
+        }
 
         for (size_t index = 0; index < MAP2_LEVELS; index++) {
             map_cell_store_destroy(level_cells[index]);
         }
     }
     if (!success) {
-        fprintf(stderr, "map target distance test: cycling is not nearest first\n");
+        fprintf(stderr,
+                "map target distance test: %s is not nearest first at index %zu of a %d-wide "
+                "view\n",
+                failed_step,
+                failed_index,
+                failed_width);
     }
 
     if (map_interaction_test_target_packet != NULL) {
