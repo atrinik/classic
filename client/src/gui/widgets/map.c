@@ -10277,8 +10277,17 @@ static void send_target(int x, int y, int8_t depth, uint32_t count) {
     socket_send_packet(packet);
 }
 
+/** Exact squared distance, in view cells, from the player's own cell. */
+static int map_target_distance_squared(const map_target_struct *target) {
+    int dx = target->x - (map_width - map_width / 2 - 1);
+    int dy = target->y - (map_height - map_height / 2 - 1);
+    return dx * dx + dy * dy;
+}
+
 /**
- * Compare distances between two targets on the map.
+ * Order targets nearest first. Equal distances prefer the player's own
+ * level, then nearer levels, then lower levels, then the lower count, so
+ * cycling is deterministic.
  * @param a
  * First target.
  * @param b
@@ -10287,29 +10296,20 @@ static void send_target(int x, int y, int8_t depth, uint32_t count) {
  * Comparison result.
  */
 static int map_target_cmp(const void *a, const void *b) {
-    double x, y, x2, y2;
-    unsigned long dist1, dist2;
+    const map_target_struct *left = a, *right = b;
+    int left_distance = map_target_distance_squared(left);
+    int right_distance = map_target_distance_squared(right);
 
-    x = ((const map_target_struct *)a)->x - (map_width / 2.0f);
-    y = ((const map_target_struct *)a)->y - (map_height / 2.0f);
-
-    x2 = ((const map_target_struct *)b)->x - (map_width / 2.0f);
-    y2 = ((const map_target_struct *)b)->y - (map_height / 2.0f);
-
-    dist1 = isqrt(x * x + y * y);
-    dist2 = isqrt(x2 * x2 + y2 * y2);
-
-    if (dist1 < dist2) {
-        return -1;
-    } else if (dist1 > dist2) {
-        return 1;
-    } else {
-        const map_target_struct *left = a, *right = b;
-        if (left->depth != right->depth) {
-            return left->depth < right->depth ? -1 : 1;
-        }
-        return left->count < right->count ? -1 : left->count > right->count;
+    if (left_distance != right_distance) {
+        return left_distance < right_distance ? -1 : 1;
     }
+    if (abs(left->depth) != abs(right->depth)) {
+        return abs(left->depth) < abs(right->depth) ? -1 : 1;
+    }
+    if (left->depth != right->depth) {
+        return left->depth < right->depth ? -1 : 1;
+    }
+    return left->count < right->count ? -1 : left->count > right->count;
 }
 
 typedef struct map_target_seen {
@@ -13471,6 +13471,128 @@ static bool map_target_cycle_test(void) {
     return success;
 }
 
+/** One live enemy at a view offset from the player's own cell. */
+typedef struct map_target_distance_case {
+    int dx, dy;
+    int8_t depth;
+    uint32_t count;
+} map_target_distance_case_t;
+
+static map_target_struct map_target_distance_case_target(const map_target_distance_case_t *entry) {
+    return (map_target_struct){.count = entry->count,
+                               .depth = entry->depth,
+                               .x = map_width - map_width / 2 - 1 + entry->dx,
+                               .y = map_height - map_height / 2 - 1 + entry->dy};
+}
+
+static void map_target_distance_case_place(const map_target_distance_case_t *entry) {
+    map_target_struct target = map_target_distance_case_target(entry);
+    map_select_level(target.depth, true);
+    map_cell_t *cell = MAP_CELL_GET_MUTABLE(MAP_STARTX + target.x, MAP_STARTY + target.y);
+    map_cell_layer_record_t *record =
+        map_cell_layer_record(cell, GET_MAP_LAYER(LAYER_LIVING, 0), true);
+    record->face = 1;
+    record->visibility =
+        (map_visibility_fade_t){.initialized = true, .authorized = true, .alpha = UINT8_MAX};
+    map_cell_actor_record(cell, 0, true)->target_object_count = target.count;
+}
+
+/** Cycling starts from the nearest enemy, measured from the player's cell. */
+static bool map_target_distance_test(void) {
+    if (map_state_transaction_active()) {
+        return false;
+    }
+    /* Expected cycle order. Neither counts nor collection order follow
+     * distance. Measured from map_width / 2.0 with a truncated square root,
+     * the adjacent north-west enemy tied with enemies two and three cells
+     * away and, by count, sorted after both. */
+    static const map_target_distance_case_t expected[] = {
+        {0, 1, 0, 40}, /* adjacent south on the player's level */
+        {0, -1, 0, 45}, /* the same distance and level: lower count first */
+        {-1, 0, -1, 15}, /* adjacent, one level away: lower level first */
+        {1, 0, 1, 10},
+        {-1, -1, 0, 50}, /* adjacent north-west */
+        {2, 2, 0, 20},
+        {3, 1, 0, 30},
+    };
+    /* An odd view centres the player; an even view does not. */
+    static const int sizes[] = {17, 16};
+
+    map_cell_store_t *saved_levels[MAP2_LEVELS];
+    memcpy(saved_levels, level_cells, sizeof(saved_levels));
+    map_cell_store_t *saved_cells = cells;
+    size_t saved_level = current_level_index;
+    int saved_width = map_width, saved_height = map_height;
+    int saved_origin_x = map_cache_origin_x, saved_origin_y = map_cache_origin_y;
+    uint16_t saved_mask = map_level_mask;
+    Client_Player saved_player = cpl;
+    bool saved_active = map_interaction_test_active;
+    int saved_targets = map_interaction_test_targets;
+    packet_struct *saved_packet = map_interaction_test_target_packet;
+    map_interaction_test_target_packet = NULL;
+    map_interaction_test_active = true;
+    map_interaction_test_targets = 0;
+
+    bool success = true;
+    for (size_t size = 0; success && size < arraysize(sizes); size++) {
+        memset(level_cells, 0, sizeof(level_cells));
+        map_width = map_height = sizes[size];
+        map_cache_origin_x = map_cache_origin_y = 0;
+        map_level_mask = (UINT16_C(1) << MAP2_LEVELS) - 1;
+        for (size_t index = arraysize(expected); index-- > 0;) {
+            map_target_distance_case_place(&expected[index]);
+        }
+
+        UT_array *targets = map_target_collect(0);
+        success = utarray_len(targets) == arraysize(expected);
+        if (success) {
+            utarray_sort(targets, map_target_cmp);
+        }
+        for (size_t index = 0; success && index < arraysize(expected); index++) {
+            const map_target_struct *target =
+                (const map_target_struct *)utarray_eltptr(targets, index);
+            map_target_struct want = map_target_distance_case_target(&expected[index]);
+            success = target->x == want.x && target->y == want.y && target->depth == want.depth &&
+                      target->count == want.count;
+        }
+        utarray_free(targets);
+
+        /* The cycle key walks the same order from a fresh connection. */
+        memset(&cpl, 0, sizeof(cpl));
+        for (size_t index = 0; success && index < arraysize(expected); index++) {
+            map_target_struct want = map_target_distance_case_target(&expected[index]);
+            success = map_target_cycle_test_press(0, &want);
+            map_target_cycle_test_reply(&want, false);
+        }
+        map_target_struct nearest = map_target_distance_case_target(&expected[0]);
+        success = success && map_target_cycle_test_press(0, &nearest);
+
+        for (size_t index = 0; index < MAP2_LEVELS; index++) {
+            map_cell_store_destroy(level_cells[index]);
+        }
+    }
+    if (!success) {
+        fprintf(stderr, "map target distance test: cycling is not nearest first\n");
+    }
+
+    if (map_interaction_test_target_packet != NULL) {
+        packet_free(map_interaction_test_target_packet);
+    }
+    map_interaction_test_target_packet = saved_packet;
+    map_interaction_test_targets = saved_targets;
+    map_interaction_test_active = saved_active;
+    cpl = saved_player;
+    memcpy(level_cells, saved_levels, sizeof(level_cells));
+    cells = saved_cells;
+    current_level_index = saved_level;
+    map_width = saved_width;
+    map_height = saved_height;
+    map_cache_origin_x = saved_origin_x;
+    map_cache_origin_y = saved_origin_y;
+    map_level_mask = saved_mask;
+    return success;
+}
+
 /** Verify depth cycling and projected sprite ownership against live MAP2 records. */
 static bool widget_map_target_depth_test(widgetdata *widget) {
     if (widget == NULL || map_state_transaction_active()) {
@@ -13718,7 +13840,7 @@ bool widget_map_interaction_test(widgetdata *widget) {
     map_interaction_test_active = false;
     map_width = old_map_width;
     map_height = old_map_height;
-    return success && widget_map_target_depth_test(widget);
+    return success && widget_map_target_depth_test(widget) && map_target_distance_test();
 }
 
 bool widget_map_mouse_origin_test(int mx, int my, int expected_mx, int expected_my) {
