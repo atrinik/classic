@@ -82,6 +82,48 @@ static void socket_packet_enqueue(socket_struct *ns, packet_struct *packet) {
                                  false);
 }
 
+/**
+ * Append a packet to the end of the queue as it stands, keeping the queue's
+ * count and bytes. Plugins stage raw socket buffers with this; it applies no
+ * queue limit, framing or compression.
+ * @param ns
+ * Socket to queue the packet for.
+ * @param packet
+ * The packet; the queue owns it from now on.
+ */
+void socket_buffer_append(socket_struct *ns, packet_struct *packet) {
+    HARD_ASSERT(ns != NULL);
+    HARD_ASSERT(packet != NULL);
+
+    socket_packet_enqueue(ns, packet);
+}
+
+/**
+ * Replace one queued packet, keeping the queue's count and bytes.
+ * @param ns
+ * Socket whose queue holds the packet.
+ * @param queued
+ * The packet to replace; it must be in ns->packets, and is freed.
+ * @param packet
+ * Its replacement; the queue owns it from now on.
+ */
+void socket_buffer_replace(socket_struct *ns, packet_struct *queued, packet_struct *packet) {
+    HARD_ASSERT(ns != NULL);
+    HARD_ASSERT(queued != NULL);
+    HARD_ASSERT(packet != NULL);
+
+    size_t removed = queued->len - queued->pos;
+    size_t added = packet->len - packet->pos;
+    HARD_ASSERT(ns->packet_queue_bytes >= removed);
+    DL_PREPEND_ELEM(ns->packets, queued, packet);
+    DL_DELETE(ns->packets, queued);
+    packet_free(queued);
+
+    ns->packet_queue_bytes = ns->packet_queue_bytes - removed + added;
+    ns->packet_queue_peak_bytes = MAX(ns->packet_queue_peak_bytes, ns->packet_queue_bytes);
+    server_metrics_queue_changed((int64_t)added - (int64_t)removed, ns->packet_queue_bytes, false);
+}
+
 bool socket_buffer_can_enqueue(const socket_struct *ns, size_t bytes) {
     HARD_ASSERT(ns != NULL);
 

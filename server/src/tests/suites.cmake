@@ -45,6 +45,7 @@ set(ATRINIK_SERVER_TEST_SUITES
     "server.transport_benchmark|check_server_transport_benchmark|src/tests/unit/server/transport_benchmark.c"
     "server.shop|check_server_shop|src/tests/unit/server/shop.c"
     "socket.item|check_socket_item|src/tests/unit/socket/item.c"
+    "socket.lowlevel|check_socket_lowlevel|src/tests/unit/socket/lowlevel.c"
     "toolkit.math|check_server_math|src/tests/unit/toolkit/math.c"
     "toolkit.memory|check_server_memory|src/tests/unit/toolkit/memory.c"
     "toolkit.packet|check_server_packet|src/tests/unit/toolkit/packet.c"
