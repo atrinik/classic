@@ -464,7 +464,7 @@ static window_pace_t window_pace(void) {
 
 /** Whether the window is visible, so the game animates and presents. A
  * window behind another application keeps running at its background cap. */
-static bool window_is_active(void) {
+static bool window_presents(void) {
     return window_pace_presents(window_pace());
 }
 
@@ -1353,7 +1353,7 @@ int main(int argc, char *argv[]) {
 
     sound_background_hook_register(sound_background_hook);
 
-    presentation_clock = presentation_clock_start(SDL_GetTicks(), window_is_active());
+    presentation_clock = presentation_clock_start(SDL_GetTicks(), window_presents());
     LastTick = anim_tick = last_frame_ticks = presentation_clock.tick;
     frames = 0;
 
@@ -1372,7 +1372,7 @@ int main(int argc, char *argv[]) {
             break;
         }
 
-        presentation_clock_step(&presentation_clock, SDL_GetTicks(), window_is_active());
+        presentation_clock_step(&presentation_clock, SDL_GetTicks(), window_presents());
         LastTick = presentation_clock.tick;
 
         /* Directory results are published only by the main thread. */
@@ -1445,7 +1445,7 @@ int main(int argc, char *argv[]) {
                     strerror(s_errno),
                     s_errno);
             }
-        } else if (window_is_active()) {
+        } else if (window_presents()) {
             if (LastTick - anim_tick > 125) {
                 anim_tick = LastTick;
                 animate_objects();
@@ -1471,7 +1471,7 @@ int main(int argc, char *argv[]) {
         shared_chat_pilot_sync();
         update = 0;
 
-        if (window_is_active()) {
+        if (window_presents()) {
             if (cpl.state == ST_PLAY) {
                 if (widgets_need_redraw()) {
                     update = 1;
@@ -1606,7 +1606,7 @@ int main(int argc, char *argv[]) {
             draw_info(recording_failed ? COLOR_RED : COLOR_GREEN, recording_notice);
         }
 
-        if (window_is_active()) {
+        if (window_presents()) {
             frames++;
 
             if (LastTick - last_frame_ticks >= 1000) {
@@ -1621,12 +1621,11 @@ int main(int argc, char *argv[]) {
 
         uint64_t profile_wait_started = render_profiler_begin();
         /* A window behind another application keeps running at a modest
-         * cap. A hidden or minimized one still drains a bounded share of
-         * server commands every pass, so restoring it shows a current
-         * world instead of first replaying a backlog. */
-        uint32_t frame_interval = window_pace_frame_interval_ms(window_pace(), (int)fps_limit);
-        if (elapsed_time < frame_interval && !signals_termination_requested()) {
-            SDL_Delay(frame_interval - elapsed_time);
+         * cap. A hidden or minimized one still runs ten passes a second,
+         * each draining the usual bounded share of queued server commands. */
+        uint32_t frame_wait = window_pace_wait_ms(window_pace(), (int)fps_limit, elapsed_time);
+        if (frame_wait != 0 && !signals_termination_requested()) {
+            SDL_Delay(frame_wait);
         }
         render_profiler_end(RENDER_PROFILE_WAIT, profile_wait_started);
         render_profiler_end(RENDER_PROFILE_FRAME, profile_frame_started);

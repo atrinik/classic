@@ -54,8 +54,28 @@ int main(void) {
               WINDOW_PACE_SUSPENDED_INTERVAL_MS);
     }
     CHECK(window_pace_frame_interval_ms(WINDOW_PACE_BACKGROUND, 20) == 50);
-    /* Hidden windows still pass often enough to keep draining commands. */
+    /* Hidden windows wait longer than background ones, but still pass often
+     * enough to keep draining queued server commands. */
     CHECK(WINDOW_PACE_SUSPENDED_INTERVAL_MS > 1000U / WINDOW_PACE_BACKGROUND_FPS);
     CHECK(WINDOW_PACE_SUSPENDED_INTERVAL_MS <= 100U);
+
+    /* Each pass waits only for the rest of its interval, measured from the
+     * pass start, and never longer than one interval. */
+    const window_pace_t paces[] = {WINDOW_PACE_SUSPENDED,
+                                   WINDOW_PACE_BACKGROUND,
+                                   WINDOW_PACE_FOREGROUND};
+    for (size_t p = 0; p < sizeof(paces) / sizeof(paces[0]); p++) {
+        for (size_t i = 0; i < sizeof(limits) / sizeof(limits[0]); i++) {
+            uint32_t interval = window_pace_frame_interval_ms(paces[p], limits[i]);
+            for (uint32_t elapsed = 0; elapsed <= interval + 2; elapsed++) {
+                uint32_t wait = window_pace_wait_ms(paces[p], limits[i], elapsed);
+                CHECK(wait == (elapsed < interval ? interval - elapsed : 0));
+                CHECK(wait <= interval);
+            }
+            CHECK(window_pace_wait_ms(paces[p], limits[i], UINT32_MAX) == 0);
+        }
+    }
+    CHECK(window_pace_wait_ms(WINDOW_PACE_FOREGROUND, 0, 0) == 0);
+    CHECK(window_pace_wait_ms(WINDOW_PACE_SUSPENDED, 0, 30) == 70);
     return 0;
 }

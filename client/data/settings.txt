@@ -107,7 +107,7 @@ category Client
 		option 120
 		option Unlimited
 		default 1
-		desc Limit FPS to the specified amount. The default value of 60 is highly recommended.
+		desc Limit FPS to the specified amount. The default value of 60 is highly recommended. While another window has focus, the game runs at no more than 30 FPS.
 	end
 	setting Disable file updates
 		type bool
