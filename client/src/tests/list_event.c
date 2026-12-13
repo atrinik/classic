@@ -371,6 +371,16 @@ static void test_keybinding_settings_survive_removing_every_binding(void) {
     keybinding_list_reload();
     keybinding_state = KEYBINDING_STATE_LIST;
 
+    /* Remove during an add deletes the selected binding but keeps the add. */
+    TEST_CHECK(keybinding_action(SDLK_N) == 1);
+    TEST_CHECK(keybinding_state == KEYBINDING_STATE_ADD);
+    keybind_add(SDLK_C, SDL_KMOD_NONE, "/north");
+    keybinding_list_reload();
+    list_keybindings->row_selected = 3;
+    TEST_CHECK(keybinding_action(SDLK_DELETE) == 1);
+    TEST_CHECK(keybinding_state == KEYBINDING_STATE_ADD && keybindings_num == 2);
+    keybinding_state = KEYBINDING_STATE_LIST;
+
     /* Enter edits the selected binding. */
     list_keybindings->row_selected = 2;
     TEST_CHECK(list_handle_keyboard(list_keybindings, &enter) == 1);

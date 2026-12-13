@@ -131,10 +131,12 @@ static int keybinding_action(SDL_Keycode key) {
         text_input_set(&text_input_key, "0 0");
         return 1;
     } else if (key == SDLK_DELETE) {
-        /* Delete existing keybinding. Leave any edit first: removing a row
+        /* Delete existing keybinding. End an edit first: removing a row
          * shifts the bindings, so keybinding_id would name another one or
-         * point past the end. */
-        keybinding_state = KEYBINDING_STATE_LIST;
+         * point past the end. An add appends and keeps going. */
+        if (keybinding_state == KEYBINDING_STATE_EDIT) {
+            keybinding_state = KEYBINDING_STATE_LIST;
+        }
         keybind_remove(list_keybindings->row_selected - 1);
         keybinding_list_reload();
         return 1;

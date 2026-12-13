@@ -835,7 +835,7 @@ int list_handle_mouse(list_struct *list, SDL_Event *event) {
              * should be considered a double click. */
             if (client_ui_ticks() - list->click_tick < DOUBLE_CLICK_DELAY) {
                 /* Double click, handle it as if enter was used. */
-                if (list->handle_enter_func) {
+                if (list->handle_enter_func && list_selection_exists(list)) {
                     list->handle_enter_func(list, event);
                     list->click_tick = 0;
                 }
