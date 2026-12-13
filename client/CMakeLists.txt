@@ -1224,7 +1224,13 @@ if (BUILD_TESTING)
     target_link_libraries(client-textwin-event-tests PRIVATE Atrinik::Core SDL3::SDL3)
     add_test(NAME client-textwin-event COMMAND client-textwin-event-tests)
 
-    add_executable(client-list-event-tests src/tests/list_event.c)
+    add_executable(client-list-event-tests
+        src/tests/list_event.c
+        src/client/keybind.c
+        src/client/keybind_event.c
+        src/client/keybind_input.c
+        src/client/keybind_storage.c
+        src/gui/toolkit/text_input.c)
     atrinik_configure_target(client-list-event-tests)
     target_compile_definitions(client-list-event-tests PRIVATE SDL_DISABLE_OLD_NAMES)
     target_compile_options(client-list-event-tests PRIVATE

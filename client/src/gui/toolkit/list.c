@@ -42,6 +42,19 @@
 #include <toolkit/string.h>
 
 /**
+ * Check whether the list's selection names one of its rows.
+ * @param list
+ * List.
+ * @return
+ * True if list->row_selected - 1 indexes list->text.
+ */
+static bool list_selection_exists(const list_struct *list) {
+    /* An empty list keeps a selection (list_clear() leaves row 1, and
+     * list_offsets_ensure() row 0 or 1), so check it against the rows. */
+    return list->text != NULL && list->row_selected != 0 && list->row_selected <= list->rows;
+}
+
+/**
  * Draw a frame in which the rows will be drawn.
  * @param list
  * List to draw the frame for.
@@ -222,6 +235,8 @@ void list_remove_row(list_struct *list, uint32_t row) {
         }
     }
 
+    /* The columns moved up, so the last row's column array is unused. */
+    free(list->text[list->rows - 1]);
     list->rows--;
     list->text = xreallocarray(list->text, list->rows, sizeof(*list->text));
 
@@ -746,7 +761,9 @@ int list_handle_keyboard(list_struct *list, SDL_Event *event) {
         case SDLK_RETURN:
         case SDLK_KP_ENTER:
 
-            if (list->handle_enter_func) {
+            /* Enter acts on a selected row; an empty list has none, though
+             * it keeps row 1 selected, and the handlers index text by it. */
+            if (list->handle_enter_func && list_selection_exists(list)) {
                 list->handle_enter_func(list, event);
             }
 
@@ -818,7 +835,7 @@ int list_handle_mouse(list_struct *list, SDL_Event *event) {
              * should be considered a double click. */
             if (client_ui_ticks() - list->click_tick < DOUBLE_CLICK_DELAY) {
                 /* Double click, handle it as if enter was used. */
-                if (list->handle_enter_func) {
+                if (list->handle_enter_func && list_selection_exists(list)) {
                     list->handle_enter_func(list, event);
                     list->click_tick = 0;
                 }
@@ -954,7 +971,7 @@ int list_set_selected(list_struct *list, const char *str, uint32_t col) {
  * Pointer to column's text, NULL if there is no row selected.
  */
 const char *list_get_selected(list_struct *list, uint32_t col) {
-    if (list->text == NULL) {
+    if (!list_selection_exists(list)) {
         return NULL;
     }
 
