@@ -1218,6 +1218,21 @@ if (BUILD_TESTING)
     target_link_libraries(client-textwin-event-tests PRIVATE Atrinik::Core SDL3::SDL3)
     add_test(NAME client-textwin-event COMMAND client-textwin-event-tests)
 
+    add_executable(client-list-event-tests src/tests/list_event.c)
+    atrinik_configure_target(client-list-event-tests)
+    target_compile_definitions(client-list-event-tests PRIVATE SDL_DISABLE_OLD_NAMES)
+    target_compile_options(client-list-event-tests PRIVATE
+        $<$<COMPILE_LANG_AND_ID:C,Clang>:-ffunction-sections>)
+    target_link_options(client-list-event-tests PRIVATE
+        $<$<LINK_LANG_AND_ID:C,Clang>:${ATRINIK_TEST_DEAD_STRIP_OPTION}>)
+    target_include_directories(client-list-event-tests BEFORE PRIVATE
+        ${CMAKE_CURRENT_BINARY_DIR}/src/include
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/include
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/gui/toolkit/include
+        ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_link_libraries(client-list-event-tests PRIVATE Atrinik::Core SDL3::SDL3)
+    add_test(NAME client-list-event COMMAND client-list-event-tests)
+
     add_executable(client-item-drag-tests src/tests/item_drag.c)
     atrinik_configure_target(client-item-drag-tests)
     target_compile_definitions(client-item-drag-tests PRIVATE SDL_DISABLE_OLD_NAMES)

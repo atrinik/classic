@@ -765,8 +765,9 @@ int list_handle_mouse(list_struct *list, SDL_Event *event) {
         return 0;
     }
 
-    if (event->type != SDL_EVENT_MOUSE_BUTTON_DOWN && event->type != SDL_EVENT_MOUSE_BUTTON_UP &&
-        event->type != SDL_EVENT_MOUSE_MOTION) {
+    /* SDL3 reports the wheel as its own event rather than as button presses.
+     * scrollbar_event() ignores it, so the wheel branch below scrolls once. */
+    if (!EVENT_IS_MOUSE(event)) {
         return 0;
     }
 
