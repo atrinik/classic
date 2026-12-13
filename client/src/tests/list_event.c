@@ -206,7 +206,7 @@ static void test_wheel_over_scrollbar_scrolls_once(void) {
     /* The scrollbar column is inside the list's hit box, right of the rows. */
     x = (float)(list->px + list->x + list->width + list->scrollbar.background.w / 2);
 
-    /* The point is on the scrollbar: a motion there highlights its track. */
+    /* The point lands on the scrollbar, so a motion there is its event. */
     SDL_Event motion = {.type = SDL_EVENT_MOUSE_MOTION};
     motion.motion.x = x;
     motion.motion.y = y;
@@ -286,6 +286,10 @@ static void test_visible_rows_follow_the_offset(void) {
     TEST_CHECK(list_visible_rows_end(list) == 3 + TEST_VISIBLE_ROWS);
     list->row_offset = TEST_ROWS - TEST_VISIBLE_ROWS;
     TEST_CHECK(list_visible_rows_end(list) == TEST_ROWS);
+    /* An offset past the rows leaves nothing to visit. */
+    list->row_offset = TEST_ROWS + 2;
+    TEST_CHECK(list_visible_rows_end(list) == TEST_ROWS + 2);
+    list->row_offset = 0;
 
     list_remove(list);
 }

@@ -707,8 +707,15 @@ static int popup_event(popup_struct *popup, SDL_Event *event) {
     }
 
     /* Only drawn rows have current control positions; a row scrolled out of
-     * view keeps its old ones, which a visible row now covers. */
-    for (row = list_settings->row_offset; row < list_visible_rows_end(list_settings); row++) {
+     * view keeps its old ones, which a visible row now covers. Every row
+     * still sees a release, which only clears its pressed state. */
+    uint32_t first_row = list_settings->row_offset;
+    uint32_t end_row = list_visible_rows_end(list_settings);
+    if (event->type == SDL_EVENT_MOUSE_BUTTON_UP) {
+        first_row = 0;
+        end_row = list_settings->rows;
+    }
+    for (row = first_row; row < end_row; row++) {
         setting = setting_categories[setting_category_selected]->settings[row];
 
         if (setting->internal) {
@@ -785,6 +792,15 @@ static int popup_event(popup_struct *popup, SDL_Event *event) {
     } else if (list_handle_keyboard(list_settings, event)) {
         return 1;
     } else if (list_handle_mouse(list_settings, event)) {
+        /* A focused input scrolled out of view stops taking typed text, as
+         * after a click elsewhere. */
+        if (text_input_focused != NULL) {
+            int focused_row = setting_find_by_text_input(text_input_focused);
+            if (focused_row < (int)list_settings->row_offset ||
+                focused_row >= (int)list_visible_rows_end(list_settings)) {
+                text_input_focused = NULL;
+            }
+        }
         return 1;
     }
 
