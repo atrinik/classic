@@ -10379,7 +10379,7 @@ static UT_array *map_target_collect(uint8_t is_friend) {
                             &map_cell_layer_record_read(cell, layer)->visibility) &&
                         map_cell_actor_record_read(cell, sub_layer)->target_object_count &&
                         map_cell_actor_record_read(cell, sub_layer)->target_is_friend == is_friend) {
-                        map_target_struct target;
+                        map_target_struct target = {0};
 
                         target.count =
                             map_cell_actor_record_read(cell, sub_layer)->target_object_count;
@@ -10722,7 +10722,7 @@ static bool map_mouse_target(int mx, int my, map_target_struct *target) {
 
 /** Target one exact sprite, or clear if the click has no current actor owner. */
 static void map_send_mouse_target(int mx, int my) {
-    map_target_struct target;
+    map_target_struct target = {0};
     if (map_mouse_target(mx, my, &target)) {
         send_target(target.x, target.y, target.depth, target.count);
     } else {
@@ -10740,7 +10740,7 @@ static void map_send_mouse_target(int mx, int my) {
  * Event.
  */
 static void menu_map_talk_to(widgetdata *widget, widgetdata *menuitem, SDL_Event *event) {
-    map_target_struct target;
+    map_target_struct target = {0};
     if (!map_mouse_target(cur_widget[MENU_ID]->x, cur_widget[MENU_ID]->y, &target) ||
         target.count == 0) {
         return;
@@ -10940,7 +10940,7 @@ static int widget_event(widgetdata *widget, SDL_Event *event) {
     /* Check if the mouse is in play field. */
     int tx, ty;
     if (!mouse_to_tile_coords(event_mouse_x(event), event_mouse_y(event), &tx, &ty)) {
-        map_target_struct target;
+        map_target_struct target = {0};
         if ((event->type != SDL_EVENT_MOUSE_BUTTON_UP &&
              event->type != SDL_EVENT_MOUSE_BUTTON_DOWN) ||
             event->button.button != SDL_BUTTON_RIGHT ||
@@ -11069,8 +11069,10 @@ static bool map_visibility_local_player_cell_test(void) {
         int width, height, x, y;
     } views[] = {{13, 13, 6, 6}, {14, 14, 7, 7}, {20, 16, 10, 8}, {17, 14, 8, 7}, {14, 17, 7, 8}};
     const int saved_width = map_width, saved_height = map_height;
+    const size_t saved_level = current_level_index;
+    map_cell_store_t *saved_cells = cells;
     const int sub_layer = MIN(MapData.player_sub_layer, NUM_SUB_LAYERS - 1);
-    bool success = map_select_level(0, true);
+    bool success = map_select_level(0, false);
     for (size_t index = 0; success && index < arraysize(views); index++) {
         map_width = views[index].width;
         map_height = views[index].height;
@@ -11090,6 +11092,8 @@ static bool map_visibility_local_player_cell_test(void) {
     }
     map_width = saved_width;
     map_height = saved_height;
+    current_level_index = saved_level;
+    cells = saved_cells;
     return success;
 }
 
@@ -11502,7 +11506,11 @@ static bool map_actor_relocation_test_draw(SDL_Surface *surface, uint64_t living
     return success;
 }
 
-/** Switch the negotiated view to a look size. */
+/**
+ * Switch the negotiated view to a look size. Like a SETUP reply, this leaves
+ * the settings' pending map-size update set; applying it later only resends
+ * the size the view already has.
+ */
 static void map_actor_relocation_test_view(int64_t look_width, int64_t look_height) {
     setting_set_int(OPT_CAT_MAP, OPT_MAP_WIDTH, look_width);
     setting_set_int(OPT_CAT_MAP, OPT_MAP_HEIGHT, look_height);
@@ -13924,7 +13932,7 @@ static bool widget_map_target_depth_test(widgetdata *widget) {
         double zoom = setting_get_int(OPT_CAT_MAP, OPT_MAP_ZOOM) / 100.0;
         int mx = widget_x(widget) + (int)(12 * zoom);
         int my = widget_y(widget) + (int)(22 * zoom);
-        map_target_struct target;
+        map_target_struct target = {0};
         success = success && map_mouse_target(mx, my, &target) &&
                   target.depth == 1 && target.count == 101 && target.x == 1 && target.y == 1;
         /* The projected top owner's revocation immediately exposes the lower
