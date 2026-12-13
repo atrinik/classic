@@ -1,7 +1,7 @@
 /*************************************************************************
  *           Atrinik, a Multiplayer Online Role Playing Game             *
  *                                                                       *
- *   Copyright (C) 2009-2014 Zoey Rose and Atrinik Development Team      *
+ *   Copyright (C) 2009-2026 Zoey Rose and Atrinik Development Team      *
  *                                                                       *
  * Fork from Crossfire (Multiplayer game for X-windows).                 *
  *                                                                       *
@@ -402,14 +402,14 @@ static bool attr_list_oper_packets(Atrinik_AttrList *al,
         }
     }
 
-    packet_struct **head = (packet_struct **)((char *)al->ptr + al->offset);
+    /* Player.s_packets is the only packets list: the player's socket queue.
+     * Changing it goes through the server so that the queue's count and bytes,
+     * which socket_send_packet() limits, stay right. */
+    HARD_ASSERT(al->offset == offsetof(socket_struct, packets));
+    socket_struct *socket = al->ptr;
+    packet_struct **head = &socket->packets;
     if (oper == AL_OPER_CLEAR) {
-        packet_struct *packet, *tmp;
-        DL_FOREACH_SAFE(*head, packet, tmp) {
-            hooks->packet_free(packet);
-        }
-
-        *head = NULL;
+        hooks->socket_buffer_clear(socket);
         return true;
     } else if (oper == AL_OPER_CONTAINS) {
         char *str = PyBytes_AsString(*value);
@@ -485,11 +485,9 @@ static bool attr_list_oper_packets(Atrinik_AttrList *al,
                                      PyBytes_Size(*value));
 
     if (oper == AL_OPER_SET) {
-        DL_PREPEND_ELEM(*head, elem, packet);
-        DL_DELETE(*head, elem);
-        hooks->packet_free(elem);
+        hooks->socket_buffer_replace(socket, elem, packet);
     } else {
-        DL_APPEND(*head, packet);
+        hooks->socket_buffer_append(socket, packet);
     }
 
     return true;
