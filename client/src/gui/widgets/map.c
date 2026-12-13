@@ -13524,8 +13524,11 @@ static bool map_target_distance_test(void) {
         {2, 2, 0, 20},
         {3, 1, 0, 30},
     };
-    /* The player cell is width / 2 on odd and even views alike. */
-    static const int sizes[] = {17, 16};
+    /* The player cell is width / 2, height / 2 on odd, even and non-square
+     * views alike; the last two catch a swapped width and height. */
+    static const struct {
+        int width, height;
+    } sizes[] = {{17, 17}, {16, 16}, {17, 14}, {14, 17}};
 
     map_cell_store_t *saved_levels[MAP2_LEVELS];
     memcpy(saved_levels, level_cells, sizeof(saved_levels));
@@ -13544,11 +13547,12 @@ static bool map_target_distance_test(void) {
 
     bool success = true;
     const char *failed_step = NULL;
-    size_t failed_index = 0;
-    int failed_width = 0;
+    size_t failed_index = 0, collected = 0;
+    int failed_width = 0, failed_height = 0;
     for (size_t size = 0; success && size < arraysize(sizes); size++) {
         memset(level_cells, 0, sizeof(level_cells));
-        map_width = map_height = failed_width = sizes[size];
+        map_width = failed_width = sizes[size].width;
+        map_height = failed_height = sizes[size].height;
         map_cache_origin_x = map_cache_origin_y = 0;
         map_level_mask = (UINT16_C(1) << MAP2_LEVELS) - 1;
         for (size_t index = arraysize(expected); index-- > 0;) {
@@ -13556,7 +13560,8 @@ static bool map_target_distance_test(void) {
         }
 
         UT_array *targets = map_target_collect(0);
-        success = utarray_len(targets) == arraysize(expected);
+        collected = utarray_len(targets);
+        success = collected == arraysize(expected);
         failed_step = "collect";
         if (success) {
             utarray_sort(targets, map_target_cmp);
@@ -13585,7 +13590,8 @@ static bool map_target_distance_test(void) {
         }
         map_target_struct nearest = map_target_distance_case_target(&expected[0]);
         if (success) {
-            failed_index = 0;
+            /* The press after the last target wraps back to the nearest. */
+            failed_index = arraysize(expected);
             success = map_target_cycle_test_press(0, &nearest);
         }
 
@@ -13593,13 +13599,21 @@ static bool map_target_distance_test(void) {
             map_cell_store_destroy(level_cells[index]);
         }
     }
-    if (!success) {
+    if (!success && strcmp(failed_step, "collect") == 0) {
         fprintf(stderr,
-                "map target distance test: %s is not nearest first at index %zu of a %d-wide "
+                "map target distance test: collected %zu of %zu targets on a %dx%d view\n",
+                collected,
+                arraysize(expected),
+                failed_width,
+                failed_height);
+    } else if (!success) {
+        fprintf(stderr,
+                "map target distance test: %s is not nearest first at index %zu on a %dx%d "
                 "view\n",
                 failed_step,
                 failed_index,
-                failed_width);
+                failed_width,
+                failed_height);
     }
 
     if (map_interaction_test_target_packet != NULL) {
