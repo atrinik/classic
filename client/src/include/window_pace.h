@@ -26,7 +26,8 @@ typedef enum window_pace {
 /**
  * A visible diagnostic owns its cadence without acquiring input focus.
  * SDL's Wayland driver does not report a minimize done by the compositor,
- * so such a window keeps the background pace there.
+ * so such a window keeps presenting there: at the background pace, or at
+ * full rate under a diagnostic.
  */
 static inline window_pace_t window_pace_from_flags(SDL_WindowFlags flags, bool diagnostic) {
     if ((flags & (SDL_WINDOW_HIDDEN | SDL_WINDOW_MINIMIZED)) != 0) {

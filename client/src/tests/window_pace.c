@@ -76,6 +76,8 @@ int main(void) {
         }
     }
     CHECK(window_pace_wait_ms(WINDOW_PACE_FOREGROUND, 0, 0) == 0);
+    CHECK(window_pace_wait_ms(WINDOW_PACE_FOREGROUND, 60, 15) == 1);
+    CHECK(window_pace_wait_ms(WINDOW_PACE_BACKGROUND, 60, 10) == 23);
     CHECK(window_pace_wait_ms(WINDOW_PACE_SUSPENDED, 0, 30) == 70);
     return 0;
 }
