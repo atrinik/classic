@@ -217,6 +217,12 @@ extern void esrv_move_object(object *pl, tag_t to, tag_t tag, long nrof);
 
 extern void socket_buffer_clear(socket_struct *ns);
 
+extern void socket_buffer_append(socket_struct *ns, struct packet_struct *packet);
+
+extern void socket_buffer_replace(socket_struct *ns,
+                                  struct packet_struct *queued,
+                                  struct packet_struct *packet);
+
 extern void socket_buffer_write(socket_struct *ns);
 
 extern bool socket_buffer_can_enqueue(const socket_struct *ns, size_t bytes);

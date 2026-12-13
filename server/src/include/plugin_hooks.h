@@ -780,6 +780,13 @@ struct plugin_hooklist
                          object *,
                          object *,
                          const char *)
+    PLUGIN_HOOK_FUNCTION(void, socket_buffer_clear, socket_struct *)
+    PLUGIN_HOOK_FUNCTION(void, socket_buffer_append, socket_struct *, struct packet_struct *)
+    PLUGIN_HOOK_FUNCTION(void,
+                         socket_buffer_replace,
+                         socket_struct *,
+                         struct packet_struct *,
+                         struct packet_struct *)
 
 };
 // clang-format on
