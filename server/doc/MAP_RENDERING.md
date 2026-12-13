@@ -2049,12 +2049,13 @@ while another actor's noninteractive visual pose fades. Identity matching never
 crosses NEW/reset map generations or grants authorization to a stale pose.
 
 The local render clock is an injected monotonic integer-millisecond clock. It
-advances only while the presentation window is active, so minimizing or hiding
+advances only while the presentation window is visible, so minimizing or hiding
 the client suspends rather than completes in-progress fades. It does not use
-wall time or random state. Pausing, focus loss, and minimized
-windows suspend the presentation clock; they do not advance fades or expire a
-record. Resume consumes the next authoritative update and then advances from
-the saved clock value. A new map, renderer reset, or reconnect starts a new
+wall time or random state. Pausing and hidden or minimized windows suspend
+the presentation clock; they do not advance fades or expire a record. A
+visible window without input focus keeps presenting, at no more than 30 FPS,
+so its clock keeps advancing. Resume consumes the next authoritative update
+and then advances from the saved clock value. A new map, renderer reset, or reconnect starts a new
 clock generation.
 
 The server sends the ordinary `CMD_MAPSTATS_TIME` clock sample and rate after
@@ -2422,8 +2423,9 @@ describe interior samples before window attenuation:
 | revoked at 500 ms | unchanged remembered geometry only | none | 0 for live record |
 
 Tests must cover every classification row, new/same/partial MAP2, soft/hard
-clear, scroll out/back, A-to-B-to-A, resize, teleport, reconnect, pause and
-focus resume, linked-depth add/remove/shift, closed/open `blocksview`, colored
+clear, scroll out/back, A-to-B-to-A, resize, teleport, reconnect, pause, focus
+loss and minimize resume, linked-depth add/remove/shift, closed/open
+`blocksview`, colored
 and negative radiance, zero and timed endpoints, alpha/transforms/double faces,
 allocation and lock failure, and deterministic reset. The same fixtures must
 exercise the production decoder and `map_draw_map()` path. The review gates are
