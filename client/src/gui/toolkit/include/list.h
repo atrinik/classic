@@ -342,6 +342,8 @@ extern void list_remove(list_struct *list);
 
 extern void list_scroll(list_struct *list, int up, int scroll);
 
+extern uint32_t list_visible_rows_end(const list_struct *list);
+
 extern int list_handle_keyboard(list_struct *list, SDL_Event *event);
 
 extern int list_handle_mouse(list_struct *list, SDL_Event *event);
