@@ -706,7 +706,9 @@ static int popup_event(popup_struct *popup, SDL_Event *event) {
         text_input_focused = NULL;
     }
 
-    for (row = 0; row < list_settings->rows; row++) {
+    /* Only drawn rows have current control positions; a row scrolled out of
+     * view keeps its old ones, which a visible row now covers. */
+    for (row = list_settings->row_offset; row < list_visible_rows_end(list_settings); row++) {
         setting = setting_categories[setting_category_selected]->settings[row];
 
         if (setting->internal) {

@@ -661,8 +661,9 @@ void list_scroll(list_struct *list, int up, int scroll) {
         row_offset = rows - max_rows;
     }
 
-    /* Make sure selected row is within bounds. */
-    if (row_selected < 1) {
+    /* Make sure selected row is within bounds. An empty list keeps row 1,
+     * as list_clear() leaves it, so a later list_get_selected() stays valid. */
+    if (row_selected < 1 || rows == 0) {
         row_selected = 1;
     } else if (row_selected >= rows) {
         row_selected = list->rows;
@@ -671,6 +672,18 @@ void list_scroll(list_struct *list, int up, int scroll) {
     /* Set the values. */
     list->row_selected = row_selected;
     list->row_offset = row_offset;
+}
+
+/**
+ * Get the row after the last one that list_show() draws.
+ * @param list
+ * The list.
+ * @return
+ * One past the last visible row; list->row_offset when no row is visible.
+ */
+uint32_t list_visible_rows_end(const list_struct *list) {
+    uint32_t end = list->row_offset + list->max_rows;
+    return end < list->rows ? end : MAX(list->rows, list->row_offset);
 }
 
 /**

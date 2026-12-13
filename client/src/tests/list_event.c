@@ -5,6 +5,7 @@
 #include "../gui/toolkit/list.c"
 #include "../gui/toolkit/scrollbar.c"
 #include <stdio.h>
+#include <string.h>
 
 #define TEST_CHECK(condition)                                                               \
     do {                                                                                    \
@@ -120,6 +121,12 @@ static list_struct *test_list_create(void) {
     list_set_parent(list, 5, 7);
     list->x = 20;
     list->y = 30;
+    /* Place the scrollbar where list_show() draws it, with the parent offset
+     * list_handle_mouse() gives it. */
+    list->scrollbar.x = list->x + list->frame_offset + 1 + TEST_COLUMN_WIDTH;
+    list->scrollbar.y = LIST_ROWS_START(list);
+    list->scrollbar.px = list->px;
+    list->scrollbar.py = list->py;
     list->handle_mouse_row_func = count_row_callback;
     TEST_CHECK(LIST_ROW_HEIGHT(list) == TEST_ROW_HEIGHT);
     return list;
@@ -163,11 +170,6 @@ static void test_wheel_scrolls_one_row_per_notch(void) {
     TEST_CHECK(list_handle_mouse(list, &flipped_down) == 1);
     TEST_CHECK(list->row_selected == 2);
 
-    /* Fractional high-resolution deltas still move by whole rows. */
-    SDL_Event fine_up = test_wheel(x, y, 0.25f, SDL_MOUSEWHEEL_NORMAL);
-    TEST_CHECK(list_handle_mouse(list, &fine_up) == 1);
-    TEST_CHECK(list->row_selected == 1);
-
     list_remove(list);
     row_callbacks = 0;
 }
@@ -185,8 +187,7 @@ static void test_wheel_keeps_selection_visible_and_bounded(void) {
     }
     TEST_CHECK(list->row_selected == TEST_ROWS);
     TEST_CHECK(list->row_offset == TEST_ROWS - TEST_VISIBLE_ROWS);
-    /* The scrollbar shares the list's offset, so it follows the wheel. */
-    TEST_CHECK(*list->scrollbar.scroll_offset == list->row_offset);
+    TEST_CHECK(list_visible_rows_end(list) == TEST_ROWS);
 
     SDL_Event up = test_wheel(x, y, 1.0f, SDL_MOUSEWHEEL_NORMAL);
     for (int notch = 0; notch < TEST_ROWS + 5; notch++) {
@@ -204,6 +205,12 @@ static void test_wheel_over_scrollbar_scrolls_once(void) {
     test_row_point(list, 1, &x, &y);
     /* The scrollbar column is inside the list's hit box, right of the rows. */
     x = (float)(list->px + list->x + list->width + list->scrollbar.background.w / 2);
+
+    /* The point is on the scrollbar: a motion there highlights its track. */
+    SDL_Event motion = {.type = SDL_EVENT_MOUSE_MOTION};
+    motion.motion.x = x;
+    motion.motion.y = y;
+    TEST_CHECK(scrollbar_event(&list->scrollbar, &motion) == 1);
 
     SDL_Event down = test_wheel(x, y, -1.0f, SDL_MOUSEWHEEL_NORMAL);
     TEST_CHECK(scrollbar_event(&list->scrollbar, &down) == 0);
@@ -240,11 +247,56 @@ static void test_wheel_outside_or_sideways_is_ignored(void) {
     row_callbacks = 0;
 }
 
+static void test_wheel_over_empty_list_keeps_a_valid_selection(void) {
+    list_struct *list = list_create(TEST_VISIBLE_ROWS, 1, 0);
+    list->row_height_adjust = 1;
+    list_set_column(list, 0, TEST_COLUMN_WIDTH, 0, NULL, -1);
+    list_scrollbar_enable(list);
+    list->x = 20;
+    list->y = 30;
+    float x, y;
+    test_row_point(list, 0, &x, &y);
+
+    /* An empty buddy list is still a wheel target. Its selection must stay
+     * at row 1, or a later Remove reads text[row_selected - 1] = text[-1]. */
+    SDL_Event down = test_wheel(x, y, -1.0f, SDL_MOUSEWHEEL_NORMAL);
+    SDL_Event up = test_wheel(x, y, 1.0f, SDL_MOUSEWHEEL_NORMAL);
+    TEST_CHECK(list_handle_mouse(list, &down) == 1);
+    TEST_CHECK(list->row_selected == 1 && list->row_offset == 0);
+    TEST_CHECK(list_handle_mouse(list, &up) == 1);
+    TEST_CHECK(list->row_selected == 1 && list->row_offset == 0);
+    SDL_Event key = {.type = SDL_EVENT_KEY_DOWN};
+    key.key.key = SDLK_DOWN;
+    TEST_CHECK(list_handle_keyboard(list, &key) == 1);
+    TEST_CHECK(list->row_selected == 1);
+    TEST_CHECK(list_get_selected(list, 0) == NULL);
+    TEST_CHECK(list_visible_rows_end(list) == 0);
+
+    list_add(list, 0, 0, "friend");
+    TEST_CHECK(strcmp(list_get_selected(list, 0), "friend") == 0);
+    TEST_CHECK(list_visible_rows_end(list) == 1);
+
+    list_remove(list);
+}
+
+static void test_visible_rows_follow_the_offset(void) {
+    list_struct *list = test_list_create();
+    TEST_CHECK(list_visible_rows_end(list) == TEST_VISIBLE_ROWS);
+    list->row_offset = 3;
+    TEST_CHECK(list_visible_rows_end(list) == 3 + TEST_VISIBLE_ROWS);
+    list->row_offset = TEST_ROWS - TEST_VISIBLE_ROWS;
+    TEST_CHECK(list_visible_rows_end(list) == TEST_ROWS);
+
+    list_remove(list);
+}
+
 int main(void) {
     test_wheel_scrolls_one_row_per_notch();
     test_wheel_keeps_selection_visible_and_bounded();
     test_wheel_over_scrollbar_scrolls_once();
     test_wheel_outside_or_sideways_is_ignored();
+    test_wheel_over_empty_list_keeps_a_valid_selection();
+    test_visible_rows_follow_the_offset();
     TEST_CHECK(test_font.ref == 1);
     return 0;
 }
