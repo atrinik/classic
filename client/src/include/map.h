@@ -305,8 +305,11 @@ typedef struct map_lighting_diagnostic {
 typedef struct map_target_struct {
     uint32_t count;
     int8_t depth;
+    /** The part that carries the actor's face, which TARGET names. */
     int x;
     int y;
+    /** Squared distance of the actor's nearest visible part; see map_target_collect(). */
+    int distance_squared;
 } map_target_struct;
 
 /** Font used for the map name. */
