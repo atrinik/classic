@@ -323,6 +323,22 @@ static bool map_discrete_lighting_proof;
 static uint16_t map_level_mask;
 static int map_width;
 static int map_height;
+
+/**
+ * The player's view column. The server places the player at width / 2 of
+ * every view, odd or even (its mapx_2; MAP2 walks x down from
+ * pl->x + (mapx + 1) / 2 - 1 to view column 0). width - width / 2 - 1 agrees
+ * only on odd views and is one column west on the even look sizes.
+ */
+static int map_player_view_x(void) {
+    return map_width / 2;
+}
+
+/** The player's view row: height / 2, the server's mapy_2. */
+static int map_player_view_y(void) {
+    return map_height / 2;
+}
+
 static int map_cache_origin_x;
 static int map_cache_origin_y;
 static map_benchmark_statistics_t map_benchmark_statistics;
@@ -2548,7 +2564,7 @@ int map_get_player_direction(void) {
     map_cell_t *cell;
     int direction;
 
-    cell = MAP_CELL_GET_MIDDLE(map_width - (map_width / 2) - 1, map_height - (map_height / 2) - 1);
+    cell = MAP_CELL_GET_MIDDLE(map_player_view_x(), map_player_view_y());
 
     direction =
         map_cell_layer_record_read(cell, GET_MAP_LAYER(LAYER_LIVING, MapData.player_sub_layer))
@@ -2885,8 +2901,8 @@ static bool map_visibility_transient_layer(int layer) {
 
 /** Return whether a decoded transient is the local player's living record. */
 static bool map_visibility_is_local_player(int x, int y, int object_layer, int sub_layer) {
-    return current_level_index == MAP2_DEPTH_INDEX(0) && x == map_width - map_width / 2 - 1 &&
-           y == map_height - map_height / 2 - 1 && object_layer == LAYER_LIVING &&
+    return current_level_index == MAP2_DEPTH_INDEX(0) && x == map_player_view_x() &&
+           y == map_player_view_y() && object_layer == LAYER_LIVING &&
            sub_layer == MIN(MapData.player_sub_layer, NUM_SUB_LAYERS - 1);
 }
 
@@ -5521,8 +5537,8 @@ static void map_setup_render_data(SDL_Surface *surface,
     HARD_ASSERT(surface != NULL);
     HARD_ASSERT(data != NULL);
 
-    data->x = map_width - (map_width / 2) - 1;
-    data->y = map_height - (map_height / 2) - 1;
+    data->x = map_player_view_x();
+    data->y = map_player_view_y();
     data->cell = MAP_CELL_GET_MIDDLE(data->x, data->y);
     map_cell_store_t *base_cells = level_cells[MAP2_DEPTH_INDEX(0)];
     if (data->world_surface && base_cells != NULL) {
@@ -6572,8 +6588,8 @@ bool map_lighting_diagnostic_get(int depth,
     /* Match map_lighting_vertex(): the local player field is presentation-only,
      * primary-level, and never applied to a fogged tile. */
     if (diagnostic->working_available && diagnostic->depth == 0 && diagnostic->visible) {
-        int player_x = map_width - (map_width / 2) - 1;
-        int player_y = map_height - (map_height / 2) - 1;
+        int player_x = map_player_view_x();
+        int player_y = map_player_view_y();
         uint16_t weight = map_visibility_field_weight(x - player_x, y - player_y);
         uint16_t player_addition = map_visibility_add_player_radiance(0, weight);
         if ((uint32_t)diagnostic->working_scalar + player_addition > UINT16_MAX) {
@@ -6837,8 +6853,8 @@ map_lighting_diagnostic_emit_grid(int radius, int depth, int sub_layer, bool smo
         return;
     }
 
-    int center_x = map_width - map_width / 2 - 1;
-    int center_y = map_height - map_height / 2 - 1;
+    int center_x = map_player_view_x();
+    int center_y = map_player_view_y();
     draw_info_format(COLOR_WHITE,
                      "lightgrid v%u center=%d,%d depth=%d sub=%d radius=%d mode=%s "
                      "legend=0..2/# visible ?missing rremembered ffogged sstale ccleared "
@@ -6888,8 +6904,8 @@ void map_lighting_diagnostic_command(const char *params) {
      * standalone map-state diagnostic safe before client startup completes. */
     bool smooth_lighting = map_lighting_is_smooth();
     int default_sub_layer = MIN(MapData.player_sub_layer, NUM_SUB_LAYERS - 1);
-    int center_x = map_width > 0 ? map_width - map_width / 2 - 1 : 0;
-    int center_y = map_height > 0 ? map_height - map_height / 2 - 1 : 0;
+    int center_x = map_player_view_x();
+    int center_y = map_player_view_y();
 
     if (*cursor == '\0') {
         map_lighting_diagnostic_emit_tile(0,
@@ -10278,13 +10294,13 @@ static void send_target(int x, int y, int8_t depth, uint32_t count) {
 }
 
 /**
- * Exact squared distance from the player, in view cells, counting each
- * relative level as one cell. The server places the player at width / 2
- * and height / 2 of every view, odd or even (its mapx_2 and mapy_2).
+ * Exact squared distance from the player's cell (map_player_view_x() and
+ * map_player_view_y()), in view cells, counting each relative level as one
+ * cell.
  */
 static int map_target_distance_squared(const map_target_struct *target) {
-    int dx = target->x - map_width / 2;
-    int dy = target->y - map_height / 2;
+    int dx = target->x - map_player_view_x();
+    int dy = target->y - map_player_view_y();
     int dz = target->depth;
     return dx * dx + dy * dy + dz * dz;
 }
@@ -10998,10 +11014,45 @@ void widget_map_animation_test_death_texture_set(SDL_Surface *texture) {
     map_animation_test_death_texture = texture;
 }
 
+/**
+ * The local player's living record is the one at the server's player cell,
+ * width / 2 and height / 2 (mapx_2, mapy_2), on odd, even and non-square
+ * views. width - width / 2 - 1 named the cell west and north of it on even
+ * views. Only the predicate's geometry is checked; no cell is read.
+ */
+static bool map_visibility_local_player_cell_test(void) {
+    static const struct {
+        int width, height, x, y;
+    } views[] = {{13, 13, 6, 6}, {14, 14, 7, 7}, {20, 16, 10, 8}, {17, 14, 8, 7}, {14, 17, 7, 8}};
+    const int saved_width = map_width, saved_height = map_height;
+    const int sub_layer = MIN(MapData.player_sub_layer, NUM_SUB_LAYERS - 1);
+    bool success = map_select_level(0, true);
+    for (size_t index = 0; success && index < arraysize(views); index++) {
+        map_width = views[index].width;
+        map_height = views[index].height;
+        const int x = views[index].x, y = views[index].y;
+        success = map_visibility_is_local_player(x, y, LAYER_LIVING, sub_layer) &&
+                  !map_visibility_is_local_player(x - 1, y, LAYER_LIVING, sub_layer) &&
+                  !map_visibility_is_local_player(x, y - 1, LAYER_LIVING, sub_layer) &&
+                  !map_visibility_is_local_player(x - 1, y - 1, LAYER_LIVING, sub_layer);
+        if (!success) {
+            fprintf(stderr,
+                    "map visibility test: the local player is not at %d,%d on a %dx%d view\n",
+                    x,
+                    y,
+                    map_width,
+                    map_height);
+        }
+    }
+    map_width = saved_width;
+    map_height = saved_height;
+    return success;
+}
+
 bool widget_map_visibility_test(void) {
     const uint32_t initial_tick = LastTick;
-    const int center_view_x = map_width - map_width / 2 - 1;
-    const int center_view_y = map_height - map_height / 2 - 1;
+    const int center_view_x = map_player_view_x();
+    const int center_view_y = map_player_view_y();
     bool success = true;
     bool center_item = false;
     bool center_living = false;
@@ -11160,6 +11211,8 @@ bool widget_map_visibility_test(void) {
             }
         }
     }
+
+    success = map_visibility_local_player_cell_test() && success;
 
     /* Keep the simulated clock monotonic after advancing the fade interval. */
     return success;
@@ -11405,26 +11458,38 @@ static bool map_actor_relocation_test_draw(SDL_Surface *surface, uint64_t living
     return success;
 }
 
-/** Verify decoder-to-painter actor relocation and disappearance semantics. */
-bool widget_map_actor_relocation_test(void) {
-#define MAP_ACTOR_RELOCATION_CHECKPOINT()                     \
-    do {                                                      \
-        if (!success) {                                       \
-            fprintf(stderr,                                   \
-                    "map actor relocation test: %s failed\n", \
-                    map_actor_relocation_test_case);          \
-            goto done;                                        \
-        }                                                     \
+/** Switch the negotiated view to a look size. */
+static void map_actor_relocation_test_view(int64_t look_width, int64_t look_height) {
+    setting_set_int(OPT_CAT_MAP, OPT_MAP_WIDTH, look_width);
+    setting_set_int(OPT_CAT_MAP, OPT_MAP_HEIGHT, look_height);
+    map_update_size(MAP_LOOK_TO_WIRE_SIZE((int)look_width),
+                    MAP_LOOK_TO_WIRE_SIZE((int)look_height));
+}
+
+/** Run the relocation suite on the current, square view. */
+static bool map_actor_relocation_test_run(SDL_Surface *surface) {
+#define MAP_ACTOR_RELOCATION_CHECKPOINT()                                     \
+    do {                                                                      \
+        if (!success) {                                                       \
+            fprintf(stderr,                                                   \
+                    "map actor relocation test: %s failed on a %dx%d view\n", \
+                    map_actor_relocation_test_case,                           \
+                    map_width,                                                \
+                    map_height);                                              \
+            goto done;                                                        \
+        }                                                                     \
     } while (0)
 
-    const int center = map_width - map_width / 2 - 1;
+    /* The server's player cell: mapx_2 and mapy_2, width / 2 and height / 2
+     * on odd and even views alike. */
+    const int center = map_width / 2;
     const uint8_t initial_position = (uint8_t)center;
     bool success = true;
-    /* Exercise the primary world path. Auxiliary destinations deliberately
-     * draw a second translucent living cue and have different command counts.
-     * This surface belongs to the widget; the caller restores its fixture. */
-    SDL_Surface *surface = cur_widget[MAP_ID] != NULL ? cur_widget[MAP_ID]->surface : NULL;
-    if (surface == NULL) {
+    if (map_width != map_height) {
+        fprintf(stderr,
+                "map actor relocation test: needs a square view, not %dx%d\n",
+                map_width,
+                map_height);
         return false;
     }
 
@@ -11744,6 +11809,30 @@ done:
     socket_command_map_abort_pending();
     map_select_level(0, true);
 #undef MAP_ACTOR_RELOCATION_CHECKPOINT
+    return success;
+}
+
+/** Verify decoder-to-painter actor relocation and disappearance semantics. */
+bool widget_map_actor_relocation_test(void) {
+    /* Exercise the primary world path. Auxiliary destinations deliberately
+     * draw a second translucent living cue and have different command counts.
+     * This surface belongs to the widget; the caller restores its fixture. */
+    SDL_Surface *surface = cur_widget[MAP_ID] != NULL ? cur_widget[MAP_ID]->surface : NULL;
+    if (surface == NULL) {
+        return false;
+    }
+
+    /* Run on the fixture view and on the next larger look size, so odd and
+     * even views are both covered; width - width / 2 - 1 missed the local
+     * player only on even views. Switch sizes as a SETUP reply and the
+     * settings change do: MAP2 is validated against the look size, and
+     * clear_map() restores the view from it. */
+    const int64_t look_width = setting_get_int(OPT_CAT_MAP, OPT_MAP_WIDTH);
+    const int64_t look_height = setting_get_int(OPT_CAT_MAP, OPT_MAP_HEIGHT);
+    bool success = map_actor_relocation_test_run(surface);
+    map_actor_relocation_test_view(look_width + 1, look_height + 1);
+    success = map_actor_relocation_test_run(surface) && success;
+    map_actor_relocation_test_view(look_width, look_height);
     return success;
 }
 
