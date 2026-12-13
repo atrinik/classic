@@ -1,9 +1,11 @@
 /* Copyright 2026 The Atrinik Project
  * SPDX-License-Identifier: GPL-2.0-or-later
- * Headless tests of toolkit list mouse routing through the real list and
- * scrollbar handlers; fonts and UI ticks are stubbed. */
+ * Headless tests of toolkit list mouse and Enter routing through the real
+ * list and scrollbar handlers, and of the keybinding settings list over the
+ * real keybinding store; fonts and UI ticks are stubbed. */
 #include "../gui/toolkit/list.c"
 #include "../gui/toolkit/scrollbar.c"
+#include "../gui/popups/settings_keybinding.c"
 #include <stdio.h>
 #include <string.h>
 
@@ -107,6 +109,22 @@ static void count_row_callback(list_struct *list, uint32_t row, SDL_Event *event
     (void)row;
     (void)event;
     row_callbacks++;
+}
+
+static unsigned int enter_callbacks;
+
+/* Every Enter handler indexes text by the selection, as the characters
+ * chooser's does to read the row's login anchor. */
+static void count_enter_callback(list_struct *list, SDL_Event *event) {
+    (void)event;
+    TEST_CHECK(list_get_selected(list, 1) != NULL);
+    enter_callbacks++;
+}
+
+static SDL_Event test_key(SDL_Keycode key) {
+    SDL_Event event = {.type = SDL_EVENT_KEY_DOWN};
+    event.key.key = key;
+    return event;
 }
 
 /** Build a shown, scrollable list placed at (20, 30) inside a parent at (5, 7). */
@@ -279,6 +297,107 @@ static void test_wheel_over_empty_list_keeps_a_valid_selection(void) {
     list_remove(list);
 }
 
+static void test_selection_outside_the_rows_reads_nothing(void) {
+    list_struct *list = list_create(TEST_VISIBLE_ROWS, 2, 0);
+    list_add(list, 0, 0, "first");
+    list_add(list, 0, 1, "anchor");
+    list_add(list, 1, 0, "second");
+    TEST_CHECK(list->row_selected == 1);
+    TEST_CHECK(strcmp(list_get_selected(list, 1), "anchor") == 0);
+
+    list->row_selected = 2;
+    TEST_CHECK(strcmp(list_get_selected(list, 0), "second") == 0);
+    TEST_CHECK(list_get_selected(list, 1) == NULL);
+    list->row_selected = 0;
+    TEST_CHECK(list_get_selected(list, 0) == NULL);
+    list->row_selected = 3;
+    TEST_CHECK(list_get_selected(list, 0) == NULL);
+
+    /* Reloading an emptied list (as the keybinding settings do after the
+     * last Remove) clears the rows but keeps the old selection. */
+    list_clear_rows(list);
+    TEST_CHECK(list->text == NULL && list->rows == 0 && list->row_selected == 3);
+    TEST_CHECK(list_get_selected(list, 0) == NULL);
+    list_offsets_ensure(list);
+    TEST_CHECK(list->row_selected == 0);
+    TEST_CHECK(list_get_selected(list, 0) == NULL);
+
+    list_remove(list);
+}
+
+static void test_enter_on_an_empty_list_is_consumed_without_a_row(void) {
+    /* A new account's characters list: list_clear() leaves row 1 selected
+     * over no rows, and the Login button pushes Enter into it. */
+    list_struct *list = list_create(TEST_VISIBLE_ROWS, 2, 0);
+    list->handle_enter_func = count_enter_callback;
+    list_clear(list);
+    TEST_CHECK(list->text == NULL && list->rows == 0 && list->row_selected == 1);
+
+    SDL_Event enter = test_key(SDLK_RETURN);
+    SDL_Event keypad_enter = test_key(SDLK_KP_ENTER);
+    TEST_CHECK(list_handle_keyboard(list, &enter) == 1);
+    TEST_CHECK(list_handle_keyboard(list, &keypad_enter) == 1);
+    TEST_CHECK(enter_callbacks == 0);
+
+    list_add(list, 0, 0, "Hero");
+    list_add(list, 0, 1, "[a=#charname:Hero]");
+    TEST_CHECK(list_handle_keyboard(list, &enter) == 1);
+    TEST_CHECK(enter_callbacks == 1);
+
+    /* Removing the only row empties the list again. */
+    list_remove_row(list, 0);
+    TEST_CHECK(list->rows == 0 && list->row_selected == 1);
+    TEST_CHECK(list_handle_keyboard(list, &keypad_enter) == 1);
+    TEST_CHECK(enter_callbacks == 1);
+
+    /* A selection left at row 0 is not a row either. */
+    list_add(list, 0, 0, "Hero");
+    list_add(list, 0, 1, "[a=#charname:Hero]");
+    list->row_selected = 0;
+    TEST_CHECK(list_handle_keyboard(list, &enter) == 1);
+    TEST_CHECK(enter_callbacks == 1);
+
+    list_remove(list);
+    enter_callbacks = 0;
+}
+
+static void test_keybinding_settings_survive_removing_every_binding(void) {
+    SDL_Event enter = test_key(SDLK_RETURN);
+    keybind_add(SDLK_A, SDL_KMOD_NONE, "/east");
+    keybind_add(SDLK_B, SDL_KMOD_NONE, "/west");
+    text_input_command.max = text_input_key.max = sizeof(text_input_command.str) - 1;
+    list_keybindings = list_create(12, 3, 8);
+    list_keybindings->handle_enter_func = list_handle_enter;
+    keybinding_list_reload();
+    keybinding_state = KEYBINDING_STATE_LIST;
+
+    /* Enter edits the selected binding. */
+    list_keybindings->row_selected = 2;
+    TEST_CHECK(list_handle_keyboard(list_keybindings, &enter) == 1);
+    TEST_CHECK(keybinding_state == KEYBINDING_STATE_EDIT && keybinding_id == 1);
+    TEST_CHECK(strcmp(text_input_command.str, "/west") == 0);
+
+    /* Remove during the edit deletes that binding and ends the edit, so the
+     * key restore and Apply cannot use keybinding_id past the end. */
+    TEST_CHECK(keybinding_action(SDLK_DELETE) == 1);
+    TEST_CHECK(keybinding_state == KEYBINDING_STATE_LIST);
+    TEST_CHECK(keybindings_num == 1 && list_keybindings->rows == 1);
+    TEST_CHECK(strcmp(keybindings[0]->command, "/east") == 0);
+
+    /* Removing the last binding frees the array, yet row 1 stays selected. */
+    TEST_CHECK(keybinding_action(SDLK_DELETE) == 1);
+    TEST_CHECK(keybindings == NULL && keybindings_num == 0);
+    TEST_CHECK(list_keybindings->rows == 0 && list_keybindings->row_selected == 1);
+    TEST_CHECK(list_handle_keyboard(list_keybindings, &enter) == 1);
+    TEST_CHECK(keybinding_state == KEYBINDING_STATE_LIST);
+    /* The handler checks the bindings itself as well. */
+    list_handle_enter(list_keybindings, &enter);
+    TEST_CHECK(keybinding_state == KEYBINDING_STATE_LIST);
+
+    list_remove(list_keybindings);
+    list_keybindings = NULL;
+}
+
 static void test_visible_rows_follow_the_offset(void) {
     list_struct *list = test_list_create();
     TEST_CHECK(list_visible_rows_end(list) == TEST_VISIBLE_ROWS);
@@ -301,6 +420,9 @@ int main(void) {
     test_wheel_outside_or_sideways_is_ignored();
     test_wheel_over_empty_list_keeps_a_valid_selection();
     test_visible_rows_follow_the_offset();
+    test_selection_outside_the_rows_reads_nothing();
+    test_enter_on_an_empty_list_is_consumed_without_a_row();
+    test_keybinding_settings_survive_removing_every_binding();
     TEST_CHECK(test_font.ref == 1);
     return 0;
 }

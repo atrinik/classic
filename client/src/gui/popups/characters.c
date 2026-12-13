@@ -227,14 +227,18 @@ text_anchor_handle(const char *anchor_action, const char *buf, size_t len, void 
 
 /** @copydoc list_struct::handle_enter_func */
 static void list_handle_enter(list_struct *list, SDL_Event *event) {
-    if (list->row_selected) {
-        text_info_struct info;
+    /* A new account has no characters, and Login pushes Enter anyway. */
+    const char *anchor = list_get_selected(list, 1);
+    text_info_struct info;
 
-        text_anchor_parse(&info, list->text[list->row_selected - 1][1]);
-        text_set_anchor_handle(text_anchor_handle);
-        text_anchor_execute(&info, NULL);
-        text_set_anchor_handle(NULL);
+    if (anchor == NULL) {
+        return;
     }
+
+    text_anchor_parse(&info, anchor);
+    text_set_anchor_handle(text_anchor_handle);
+    text_anchor_execute(&info, NULL);
+    text_set_anchor_handle(NULL);
 }
 
 /** @copydoc popup_struct::popup_draw_func */

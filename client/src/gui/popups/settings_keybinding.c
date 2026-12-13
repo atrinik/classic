@@ -131,7 +131,10 @@ static int keybinding_action(SDL_Keycode key) {
         text_input_set(&text_input_key, "0 0");
         return 1;
     } else if (key == SDLK_DELETE) {
-        /* Delete existing keybinding. */
+        /* Delete existing keybinding. Leave any edit first: removing a row
+         * shifts the bindings, so keybinding_id would name another one or
+         * point past the end. */
+        keybinding_state = KEYBINDING_STATE_LIST;
         keybind_remove(list_keybindings->row_selected - 1);
         keybinding_list_reload();
         return 1;
@@ -147,23 +150,27 @@ static int keybinding_action(SDL_Keycode key) {
 
 /** @copydoc list_struct::handle_enter_func */
 static void list_handle_enter(list_struct *list, SDL_Event *event) {
-    if (list->row_selected) {
-        char buf[MAX_BUF];
+    char buf[MAX_BUF];
 
-        keybinding_action(SDLK_N);
-
-        keybinding_state = KEYBINDING_STATE_EDIT;
-        keybinding_id = list->row_selected - 1;
-
-        text_input_command.focus = !EVENT_IS_KEY(event);
-        text_input_set(&text_input_command, keybindings[keybinding_id]->command);
-        snprintf(buf,
-                 sizeof(buf),
-                 "%d %d",
-                 keybindings[keybinding_id]->key,
-                 keybindings[keybinding_id]->mod);
-        text_input_set(&text_input_key, buf);
+    /* With every binding removed the list keeps row 1 selected, but
+     * keybindings is empty (NULL). */
+    if (list->row_selected == 0 || list->row_selected > keybindings_num) {
+        return;
     }
+
+    keybinding_action(SDLK_N);
+
+    keybinding_state = KEYBINDING_STATE_EDIT;
+    keybinding_id = list->row_selected - 1;
+
+    text_input_command.focus = !EVENT_IS_KEY(event);
+    text_input_set(&text_input_command, keybindings[keybinding_id]->command);
+    snprintf(buf,
+             sizeof(buf),
+             "%d %d",
+             keybindings[keybinding_id]->key,
+             keybindings[keybinding_id]->mod);
+    text_input_set(&text_input_key, buf);
 }
 
 /** @copydoc text_input_struct::show_edit_func */
