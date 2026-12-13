@@ -323,6 +323,22 @@ static bool map_discrete_lighting_proof;
 static uint16_t map_level_mask;
 static int map_width;
 static int map_height;
+
+/**
+ * The player's view column. The server places the player at width / 2 of
+ * every view, odd or even (its mapx_2; MAP2 walks x down from
+ * pl->x + (mapx + 1) / 2 - 1 to view column 0). width - width / 2 - 1 agrees
+ * only on odd views and is one column west on the even look sizes.
+ */
+static int map_player_view_x(void) {
+    return map_width / 2;
+}
+
+/** The player's view row: height / 2, the server's mapy_2. */
+static int map_player_view_y(void) {
+    return map_height / 2;
+}
+
 static int map_cache_origin_x;
 static int map_cache_origin_y;
 static map_benchmark_statistics_t map_benchmark_statistics;
@@ -2548,7 +2564,7 @@ int map_get_player_direction(void) {
     map_cell_t *cell;
     int direction;
 
-    cell = MAP_CELL_GET_MIDDLE(map_width - (map_width / 2) - 1, map_height - (map_height / 2) - 1);
+    cell = MAP_CELL_GET_MIDDLE(map_player_view_x(), map_player_view_y());
 
     direction =
         map_cell_layer_record_read(cell, GET_MAP_LAYER(LAYER_LIVING, MapData.player_sub_layer))
@@ -2885,8 +2901,8 @@ static bool map_visibility_transient_layer(int layer) {
 
 /** Return whether a decoded transient is the local player's living record. */
 static bool map_visibility_is_local_player(int x, int y, int object_layer, int sub_layer) {
-    return current_level_index == MAP2_DEPTH_INDEX(0) && x == map_width - map_width / 2 - 1 &&
-           y == map_height - map_height / 2 - 1 && object_layer == LAYER_LIVING &&
+    return current_level_index == MAP2_DEPTH_INDEX(0) && x == map_player_view_x() &&
+           y == map_player_view_y() && object_layer == LAYER_LIVING &&
            sub_layer == MIN(MapData.player_sub_layer, NUM_SUB_LAYERS - 1);
 }
 
@@ -5521,8 +5537,8 @@ static void map_setup_render_data(SDL_Surface *surface,
     HARD_ASSERT(surface != NULL);
     HARD_ASSERT(data != NULL);
 
-    data->x = map_width - (map_width / 2) - 1;
-    data->y = map_height - (map_height / 2) - 1;
+    data->x = map_player_view_x();
+    data->y = map_player_view_y();
     data->cell = MAP_CELL_GET_MIDDLE(data->x, data->y);
     map_cell_store_t *base_cells = level_cells[MAP2_DEPTH_INDEX(0)];
     if (data->world_surface && base_cells != NULL) {
@@ -6572,8 +6588,8 @@ bool map_lighting_diagnostic_get(int depth,
     /* Match map_lighting_vertex(): the local player field is presentation-only,
      * primary-level, and never applied to a fogged tile. */
     if (diagnostic->working_available && diagnostic->depth == 0 && diagnostic->visible) {
-        int player_x = map_width - (map_width / 2) - 1;
-        int player_y = map_height - (map_height / 2) - 1;
+        int player_x = map_player_view_x();
+        int player_y = map_player_view_y();
         uint16_t weight = map_visibility_field_weight(x - player_x, y - player_y);
         uint16_t player_addition = map_visibility_add_player_radiance(0, weight);
         if ((uint32_t)diagnostic->working_scalar + player_addition > UINT16_MAX) {
@@ -6837,8 +6853,8 @@ map_lighting_diagnostic_emit_grid(int radius, int depth, int sub_layer, bool smo
         return;
     }
 
-    int center_x = map_width - map_width / 2 - 1;
-    int center_y = map_height - map_height / 2 - 1;
+    int center_x = map_player_view_x();
+    int center_y = map_player_view_y();
     draw_info_format(COLOR_WHITE,
                      "lightgrid v%u center=%d,%d depth=%d sub=%d radius=%d mode=%s "
                      "legend=0..2/# visible ?missing rremembered ffogged sstale ccleared "
@@ -6888,8 +6904,8 @@ void map_lighting_diagnostic_command(const char *params) {
      * standalone map-state diagnostic safe before client startup completes. */
     bool smooth_lighting = map_lighting_is_smooth();
     int default_sub_layer = MIN(MapData.player_sub_layer, NUM_SUB_LAYERS - 1);
-    int center_x = map_width > 0 ? map_width - map_width / 2 - 1 : 0;
-    int center_y = map_height > 0 ? map_height - map_height / 2 - 1 : 0;
+    int center_x = map_player_view_x();
+    int center_y = map_player_view_y();
 
     if (*cursor == '\0') {
         map_lighting_diagnostic_emit_tile(0,
@@ -10278,15 +10294,14 @@ static void send_target(int x, int y, int8_t depth, uint32_t count) {
 }
 
 /**
- * Exact squared distance from the player, in view cells, counting each
- * relative level as one cell. The server places the player at width / 2
- * and height / 2 of every view, odd or even (its mapx_2 and mapy_2).
+ * Exact squared distance of a view cell from the player's cell
+ * (map_player_view_x() and map_player_view_y()), counting each relative
+ * level as one cell.
  */
-static int map_target_distance_squared(const map_target_struct *target) {
-    int dx = target->x - map_width / 2;
-    int dy = target->y - map_height / 2;
-    int dz = target->depth;
-    return dx * dx + dy * dy + dz * dz;
+static int map_target_distance_squared(int x, int y, int depth) {
+    int dx = x - map_player_view_x();
+    int dy = y - map_player_view_y();
+    return dx * dx + dy * dy + depth * depth;
 }
 
 /**
@@ -10302,8 +10317,8 @@ static int map_target_distance_squared(const map_target_struct *target) {
  */
 static int map_target_cmp(const void *a, const void *b) {
     const map_target_struct *left = a, *right = b;
-    int left_distance = map_target_distance_squared(left);
-    int right_distance = map_target_distance_squared(right);
+    int left_distance = left->distance_squared;
+    int right_distance = right->distance_squared;
 
     if (left_distance != right_distance) {
         return left_distance < right_distance ? -1 : 1;
@@ -10319,8 +10334,15 @@ static int map_target_cmp(const void *a, const void *b) {
 
 typedef struct map_target_seen {
     uint64_t key;
+    /** The candidate's index in the collected array. */
+    size_t index;
     UT_hash_handle hh;
 } map_target_seen_t;
+
+/** One actor on one relative level. */
+static uint64_t map_target_key(uint32_t count, int depth) {
+    return ((uint64_t)count << 8U) | (uint8_t)(depth + MAP2_MAX_DEPTH);
+}
 
 /** Collect exact identities from all current MAP2 levels without changing selection. */
 static UT_array *map_target_collect(uint8_t is_friend) {
@@ -10357,24 +10379,62 @@ static UT_array *map_target_collect(uint8_t is_friend) {
                             &map_cell_layer_record_read(cell, layer)->visibility) &&
                         map_cell_actor_record_read(cell, sub_layer)->target_object_count &&
                         map_cell_actor_record_read(cell, sub_layer)->target_is_friend == is_friend) {
-                        map_target_struct target;
+                        map_target_struct target = {0};
 
                         target.count =
                             map_cell_actor_record_read(cell, sub_layer)->target_object_count;
                         target.x = x;
                         target.y = y;
                         target.depth = depth;
-                        uint64_t key = ((uint64_t)target.count << 8U) |
-                                       (uint8_t)(depth + MAP2_MAX_DEPTH);
+                        target.distance_squared = map_target_distance_squared(x, y, depth);
+                        uint64_t key = map_target_key(target.count, depth);
                         map_target_seen_t *entry;
                         HASH_FIND(hh, seen, &key, sizeof(key), entry);
                         if (entry == NULL) {
                             entry = xcalloc(1, sizeof(*entry));
                             entry->key = key;
+                            entry->index = utarray_len(targets);
                             HASH_ADD(hh, seen, key, sizeof(entry->key), entry);
                             utarray_push_back(targets, &target);
                         }
                     }
+                }
+            }
+        }
+
+        /* The server sends a multipart actor's face on one part only, the
+         * first its descending y/x loop reaches, and its other parts without
+         * a face but with the same count. TARGET keeps naming the face-bearing
+         * part, the one the server authorizes, but distance is measured from
+         * the actor's nearest visible part on this level. Faceless parts never
+         * fade in, so they are not gated on map_visibility_fade_interactive(). */
+        for (x = 0; x < map_width; x++) {
+            for (y = 0; y < map_height; y++) {
+                cell = MAP_CELL_GET_MIDDLE(x, y);
+
+                if (cell->fow) {
+                    continue;
+                }
+
+                for (int sub_layer = 0; sub_layer < NUM_SUB_LAYERS; sub_layer++) {
+                    layer = GET_MAP_LAYER(LAYER_LIVING, sub_layer);
+                    uint32_t count =
+                        map_cell_actor_record_read(cell, sub_layer)->target_object_count;
+                    if (map_cell_layer_record_read(cell, layer)->face != 0 || count == 0) {
+                        continue;
+                    }
+
+                    uint64_t key = map_target_key(count, depth);
+                    map_target_seen_t *entry;
+                    HASH_FIND(hh, seen, &key, sizeof(key), entry);
+                    if (entry == NULL) {
+                        continue;
+                    }
+
+                    map_target_struct *target =
+                        (map_target_struct *)utarray_eltptr(targets, entry->index);
+                    target->distance_squared =
+                        MIN(target->distance_squared, map_target_distance_squared(x, y, depth));
                 }
             }
         }
@@ -10662,7 +10722,7 @@ static bool map_mouse_target(int mx, int my, map_target_struct *target) {
 
 /** Target one exact sprite, or clear if the click has no current actor owner. */
 static void map_send_mouse_target(int mx, int my) {
-    map_target_struct target;
+    map_target_struct target = {0};
     if (map_mouse_target(mx, my, &target)) {
         send_target(target.x, target.y, target.depth, target.count);
     } else {
@@ -10680,7 +10740,7 @@ static void map_send_mouse_target(int mx, int my) {
  * Event.
  */
 static void menu_map_talk_to(widgetdata *widget, widgetdata *menuitem, SDL_Event *event) {
-    map_target_struct target;
+    map_target_struct target = {0};
     if (!map_mouse_target(cur_widget[MENU_ID]->x, cur_widget[MENU_ID]->y, &target) ||
         target.count == 0) {
         return;
@@ -10880,7 +10940,7 @@ static int widget_event(widgetdata *widget, SDL_Event *event) {
     /* Check if the mouse is in play field. */
     int tx, ty;
     if (!mouse_to_tile_coords(event_mouse_x(event), event_mouse_y(event), &tx, &ty)) {
-        map_target_struct target;
+        map_target_struct target = {0};
         if ((event->type != SDL_EVENT_MOUSE_BUTTON_UP &&
              event->type != SDL_EVENT_MOUSE_BUTTON_DOWN) ||
             event->button.button != SDL_BUTTON_RIGHT ||
@@ -10998,10 +11058,49 @@ void widget_map_animation_test_death_texture_set(SDL_Surface *texture) {
     map_animation_test_death_texture = texture;
 }
 
+/**
+ * The local player's living record is the one at the server's player cell,
+ * width / 2 and height / 2 (mapx_2, mapy_2), on odd, even and non-square
+ * views. width - width / 2 - 1 named the cell west and north of it on even
+ * views. Only the predicate's geometry is checked; no cell is read.
+ */
+static bool map_visibility_local_player_cell_test(void) {
+    static const struct {
+        int width, height, x, y;
+    } views[] = {{13, 13, 6, 6}, {14, 14, 7, 7}, {20, 16, 10, 8}, {17, 14, 8, 7}, {14, 17, 7, 8}};
+    const int saved_width = map_width, saved_height = map_height;
+    const size_t saved_level = current_level_index;
+    map_cell_store_t *saved_cells = cells;
+    const int sub_layer = MIN(MapData.player_sub_layer, NUM_SUB_LAYERS - 1);
+    bool success = map_select_level(0, false);
+    for (size_t index = 0; success && index < arraysize(views); index++) {
+        map_width = views[index].width;
+        map_height = views[index].height;
+        const int x = views[index].x, y = views[index].y;
+        success = map_visibility_is_local_player(x, y, LAYER_LIVING, sub_layer) &&
+                  !map_visibility_is_local_player(x - 1, y, LAYER_LIVING, sub_layer) &&
+                  !map_visibility_is_local_player(x, y - 1, LAYER_LIVING, sub_layer) &&
+                  !map_visibility_is_local_player(x - 1, y - 1, LAYER_LIVING, sub_layer);
+        if (!success) {
+            fprintf(stderr,
+                    "map visibility test: the local player is not at %d,%d on a %dx%d view\n",
+                    x,
+                    y,
+                    map_width,
+                    map_height);
+        }
+    }
+    map_width = saved_width;
+    map_height = saved_height;
+    current_level_index = saved_level;
+    cells = saved_cells;
+    return success;
+}
+
 bool widget_map_visibility_test(void) {
     const uint32_t initial_tick = LastTick;
-    const int center_view_x = map_width - map_width / 2 - 1;
-    const int center_view_y = map_height - map_height / 2 - 1;
+    const int center_view_x = map_player_view_x();
+    const int center_view_y = map_player_view_y();
     bool success = true;
     bool center_item = false;
     bool center_living = false;
@@ -11160,6 +11259,8 @@ bool widget_map_visibility_test(void) {
             }
         }
     }
+
+    success = map_visibility_local_player_cell_test() && success;
 
     /* Keep the simulated clock monotonic after advancing the fade interval. */
     return success;
@@ -11405,26 +11506,42 @@ static bool map_actor_relocation_test_draw(SDL_Surface *surface, uint64_t living
     return success;
 }
 
-/** Verify decoder-to-painter actor relocation and disappearance semantics. */
-bool widget_map_actor_relocation_test(void) {
-#define MAP_ACTOR_RELOCATION_CHECKPOINT()                     \
-    do {                                                      \
-        if (!success) {                                       \
-            fprintf(stderr,                                   \
-                    "map actor relocation test: %s failed\n", \
-                    map_actor_relocation_test_case);          \
-            goto done;                                        \
-        }                                                     \
+/**
+ * Switch the negotiated view to a look size. Like a SETUP reply, this leaves
+ * the settings' pending map-size update set; applying it later only resends
+ * the size the view already has.
+ */
+static void map_actor_relocation_test_view(int64_t look_width, int64_t look_height) {
+    setting_set_int(OPT_CAT_MAP, OPT_MAP_WIDTH, look_width);
+    setting_set_int(OPT_CAT_MAP, OPT_MAP_HEIGHT, look_height);
+    map_update_size(MAP_LOOK_TO_WIRE_SIZE((int)look_width),
+                    MAP_LOOK_TO_WIRE_SIZE((int)look_height));
+}
+
+/** Run the relocation suite on the current, square view. */
+static bool map_actor_relocation_test_run(SDL_Surface *surface) {
+#define MAP_ACTOR_RELOCATION_CHECKPOINT()                                     \
+    do {                                                                      \
+        if (!success) {                                                       \
+            fprintf(stderr,                                                   \
+                    "map actor relocation test: %s failed on a %dx%d view\n", \
+                    map_actor_relocation_test_case,                           \
+                    map_width,                                                \
+                    map_height);                                              \
+            goto done;                                                        \
+        }                                                                     \
     } while (0)
 
-    const int center = map_width - map_width / 2 - 1;
+    /* The server's player cell: mapx_2 and mapy_2, width / 2 and height / 2
+     * on odd and even views alike. */
+    const int center = map_width / 2;
     const uint8_t initial_position = (uint8_t)center;
     bool success = true;
-    /* Exercise the primary world path. Auxiliary destinations deliberately
-     * draw a second translucent living cue and have different command counts.
-     * This surface belongs to the widget; the caller restores its fixture. */
-    SDL_Surface *surface = cur_widget[MAP_ID] != NULL ? cur_widget[MAP_ID]->surface : NULL;
-    if (surface == NULL) {
+    if (map_width != map_height) {
+        fprintf(stderr,
+                "map actor relocation test: needs a square view, not %dx%d\n",
+                map_width,
+                map_height);
         return false;
     }
 
@@ -11744,6 +11861,30 @@ done:
     socket_command_map_abort_pending();
     map_select_level(0, true);
 #undef MAP_ACTOR_RELOCATION_CHECKPOINT
+    return success;
+}
+
+/** Verify decoder-to-painter actor relocation and disappearance semantics. */
+bool widget_map_actor_relocation_test(void) {
+    /* Exercise the primary world path. Auxiliary destinations deliberately
+     * draw a second translucent living cue and have different command counts.
+     * This surface belongs to the widget; the caller restores its fixture. */
+    SDL_Surface *surface = cur_widget[MAP_ID] != NULL ? cur_widget[MAP_ID]->surface : NULL;
+    if (surface == NULL) {
+        return false;
+    }
+
+    /* Run on the fixture view and on the next larger look size, so odd and
+     * even views are both covered; width - width / 2 - 1 missed the local
+     * player only on even views. Switch sizes as a SETUP reply and the
+     * settings change do: MAP2 is validated against the look size, and
+     * clear_map() restores the view from it. */
+    const int64_t look_width = setting_get_int(OPT_CAT_MAP, OPT_MAP_WIDTH);
+    const int64_t look_height = setting_get_int(OPT_CAT_MAP, OPT_MAP_HEIGHT);
+    bool success = map_actor_relocation_test_run(surface);
+    map_actor_relocation_test_view(look_width + 1, look_height + 1);
+    success = map_actor_relocation_test_run(surface) && success;
+    map_actor_relocation_test_view(look_width, look_height);
     return success;
 }
 
@@ -13478,9 +13619,14 @@ static bool map_target_cycle_test(void) {
 
 /** One live enemy at a view offset from the player's own cell. */
 typedef struct map_target_distance_case {
+    /* The part that carries the face. */
     int dx, dy;
     int8_t depth;
     uint32_t count;
+    /* The enemy's extent west and north of dx, dy, in cells. The server's
+     * descending y/x loop gives a multipart enemy's face to its south-east
+     * part and sends the others without one. */
+    int width, height;
 } map_target_distance_case_t;
 
 /** The server's player cell is width / 2, height / 2 (mapx_2, mapy_2). */
@@ -13494,13 +13640,77 @@ static map_target_struct map_target_distance_case_target(const map_target_distan
 static void map_target_distance_case_place(const map_target_distance_case_t *entry) {
     map_target_struct target = map_target_distance_case_target(entry);
     map_select_level(target.depth, true);
-    map_cell_t *cell = MAP_CELL_GET_MUTABLE(MAP_STARTX + target.x, MAP_STARTY + target.y);
-    map_cell_layer_record_t *record =
-        map_cell_layer_record(cell, GET_MAP_LAYER(LAYER_LIVING, 0), true);
-    record->face = 1;
-    record->visibility =
-        (map_visibility_fade_t){.initialized = true, .authorized = true, .alpha = UINT8_MAX};
-    map_cell_actor_record(cell, 0, true)->target_object_count = target.count;
+    for (int part_x = 0; part_x < entry->width; part_x++) {
+        for (int part_y = 0; part_y < entry->height; part_y++) {
+            map_cell_t *cell = MAP_CELL_GET_MUTABLE(MAP_STARTX + target.x - part_x,
+                                                    MAP_STARTY + target.y - part_y);
+            map_cell_layer_record_t *record =
+                map_cell_layer_record(cell, GET_MAP_LAYER(LAYER_LIVING, 0), true);
+            /* Faceless parts never start a visibility fade. */
+            if (part_x == 0 && part_y == 0) {
+                record->face = 1;
+                record->visibility = (map_visibility_fade_t){.initialized = true,
+                                                             .authorized = true,
+                                                             .alpha = UINT8_MAX};
+            }
+            map_cell_actor_record(cell, 0, true)->target_object_count = target.count;
+        }
+    }
+}
+
+/** Collect, sort and cycle one set of cases on the current view, in order. */
+static bool map_target_distance_case_check(const map_target_distance_case_t *expected,
+                                           size_t expected_num,
+                                           const char **failed_step,
+                                           size_t *failed_index,
+                                           size_t *collected) {
+    memset(level_cells, 0, sizeof(level_cells));
+    map_cache_origin_x = map_cache_origin_y = 0;
+    map_level_mask = (UINT16_C(1) << MAP2_LEVELS) - 1;
+    for (size_t index = expected_num; index-- > 0;) {
+        map_target_distance_case_place(&expected[index]);
+    }
+
+    UT_array *targets = map_target_collect(0);
+    *collected = utarray_len(targets);
+    bool success = *collected == expected_num;
+    *failed_step = "collect";
+    if (success) {
+        utarray_sort(targets, map_target_cmp);
+        *failed_step = "sort";
+    }
+    for (size_t index = 0; success && index < expected_num; index++) {
+        const map_target_struct *target = (const map_target_struct *)utarray_eltptr(targets, index);
+        map_target_struct want = map_target_distance_case_target(&expected[index]);
+        success = target->x == want.x && target->y == want.y && target->depth == want.depth &&
+                  target->count == want.count;
+        *failed_index = index;
+    }
+    utarray_free(targets);
+
+    /* The cycle key walks the same order from a fresh connection, and each
+     * TARGET names the part that carries the face. */
+    memset(&cpl, 0, sizeof(cpl));
+    if (success) {
+        *failed_step = "cycle";
+    }
+    for (size_t index = 0; success && index < expected_num; index++) {
+        map_target_struct want = map_target_distance_case_target(&expected[index]);
+        success = map_target_cycle_test_press(0, &want);
+        map_target_cycle_test_reply(&want, false);
+        *failed_index = index;
+    }
+    map_target_struct nearest = map_target_distance_case_target(&expected[0]);
+    if (success) {
+        /* The press after the last target wraps back to the nearest. */
+        *failed_index = expected_num;
+        success = map_target_cycle_test_press(0, &nearest);
+    }
+
+    for (size_t index = 0; index < MAP2_LEVELS; index++) {
+        map_cell_store_destroy(level_cells[index]);
+    }
+    return success;
 }
 
 /** Cycling starts from the nearest enemy, measured from the player's cell. */
@@ -13514,16 +13724,29 @@ static bool map_target_distance_test(void) {
      * cell came first, and on a 17-wide view the adjacent north-west enemy
      * tied with enemies two and three cells away. */
     static const map_target_distance_case_t expected[] = {
-        {0, 1, 0, 40}, /* adjacent south on the player's level */
-        {0, -1, 0, 45}, /* the same distance and level: lower count first */
-        {0, 0, -1, 60}, /* directly below: the same distance, another level */
-        {-1, -1, 0, 50}, /* adjacent north-west */
-        {-1, 0, -1, 15}, /* adjacent and one level away: lower level first */
-        {1, 0, 1, 10},
-        {0, 0, 2, 5}, /* two levels straight up */
-        {2, 2, 0, 20},
-        {3, 1, 0, 30},
+        {0, 1, 0, 40, 1, 1}, /* adjacent south on the player's level */
+        {0, -1, 0, 45, 1, 1}, /* the same distance and level: lower count first */
+        {0, 0, -1, 60, 1, 1}, /* directly below: the same distance, another level */
+        {-1, -1, 0, 50, 1, 1}, /* adjacent north-west */
+        {-1, 0, -1, 15, 1, 1}, /* adjacent and one level away: lower level first */
+        {1, 0, 1, 10, 1, 1},
+        {0, 0, 2, 5, 1, 1}, /* two levels straight up */
+        {2, 2, 0, 20, 1, 1},
+        {3, 1, 0, 30, 1, 1},
     };
+    /* A 2x2 enemy beside the player carries its face on its far corner. It
+     * comes before a one-cell enemy two cells away: its nearest part is
+     * adjacent, though its face is sqrt(5) away and its count is higher. */
+    static const map_target_distance_case_t multipart[] = {
+        {2, 1, 0, 70, 2, 2}, /* parts x + 1 .. x + 2, y .. y + 1 */
+        {-2, 0, 0, 7, 1, 1},
+    };
+    static const struct {
+        const char *name;
+        const map_target_distance_case_t *cases;
+        size_t cases_num;
+    } suites[] = {{"single-cell", expected, arraysize(expected)},
+                  {"multipart", multipart, arraysize(multipart)}};
     /* The player cell is width / 2, height / 2 on odd, even and non-square
      * views alike; the last two catch a swapped width and height. */
     static const struct {
@@ -13547,73 +13770,36 @@ static bool map_target_distance_test(void) {
 
     bool success = true;
     const char *failed_step = NULL;
-    size_t failed_index = 0, collected = 0;
-    int failed_width = 0, failed_height = 0;
+    size_t failed_suite = 0, failed_index = 0, collected = 0;
     for (size_t size = 0; success && size < arraysize(sizes); size++) {
-        memset(level_cells, 0, sizeof(level_cells));
-        map_width = failed_width = sizes[size].width;
-        map_height = failed_height = sizes[size].height;
-        map_cache_origin_x = map_cache_origin_y = 0;
-        map_level_mask = (UINT16_C(1) << MAP2_LEVELS) - 1;
-        for (size_t index = arraysize(expected); index-- > 0;) {
-            map_target_distance_case_place(&expected[index]);
-        }
-
-        UT_array *targets = map_target_collect(0);
-        collected = utarray_len(targets);
-        success = collected == arraysize(expected);
-        failed_step = "collect";
-        if (success) {
-            utarray_sort(targets, map_target_cmp);
-            failed_step = "sort";
-        }
-        for (size_t index = 0; success && index < arraysize(expected); index++) {
-            const map_target_struct *target =
-                (const map_target_struct *)utarray_eltptr(targets, index);
-            map_target_struct want = map_target_distance_case_target(&expected[index]);
-            success = target->x == want.x && target->y == want.y && target->depth == want.depth &&
-                      target->count == want.count;
-            failed_index = index;
-        }
-        utarray_free(targets);
-
-        /* The cycle key walks the same order from a fresh connection. */
-        memset(&cpl, 0, sizeof(cpl));
-        if (success) {
-            failed_step = "cycle";
-        }
-        for (size_t index = 0; success && index < arraysize(expected); index++) {
-            map_target_struct want = map_target_distance_case_target(&expected[index]);
-            success = map_target_cycle_test_press(0, &want);
-            map_target_cycle_test_reply(&want, false);
-            failed_index = index;
-        }
-        map_target_struct nearest = map_target_distance_case_target(&expected[0]);
-        if (success) {
-            /* The press after the last target wraps back to the nearest. */
-            failed_index = arraysize(expected);
-            success = map_target_cycle_test_press(0, &nearest);
-        }
-
-        for (size_t index = 0; index < MAP2_LEVELS; index++) {
-            map_cell_store_destroy(level_cells[index]);
+        map_width = sizes[size].width;
+        map_height = sizes[size].height;
+        for (size_t suite = 0; success && suite < arraysize(suites); suite++) {
+            failed_suite = suite;
+            success = map_target_distance_case_check(suites[suite].cases,
+                                                     suites[suite].cases_num,
+                                                     &failed_step,
+                                                     &failed_index,
+                                                     &collected);
         }
     }
     if (!success && strcmp(failed_step, "collect") == 0) {
         fprintf(stderr,
-                "map target distance test: collected %zu of %zu targets on a %dx%d view\n",
+                "map target distance test: collected %zu of %zu %s targets on a %dx%d view\n",
                 collected,
-                arraysize(expected),
-                failed_width,
-                failed_height);
+                suites[failed_suite].cases_num,
+                suites[failed_suite].name,
+                map_width,
+                map_height);
     } else if (!success) {
         fprintf(stderr,
-                "map target distance test: %s is not nearest first at index %zu on a %dx%d "
+                "map target distance test: %s %s is not nearest first at index %zu on a %dx%d "
                 "view\n",
+                suites[failed_suite].name,
                 failed_step,
                 failed_index,
-                failed_width,
-                failed_height);
+                map_width,
+                map_height);
     }
 
     if (map_interaction_test_target_packet != NULL) {
@@ -13746,7 +13932,7 @@ static bool widget_map_target_depth_test(widgetdata *widget) {
         double zoom = setting_get_int(OPT_CAT_MAP, OPT_MAP_ZOOM) / 100.0;
         int mx = widget_x(widget) + (int)(12 * zoom);
         int my = widget_y(widget) + (int)(22 * zoom);
-        map_target_struct target;
+        map_target_struct target = {0};
         success = success && map_mouse_target(mx, my, &target) &&
                   target.depth == 1 && target.count == 101 && target.x == 1 && target.y == 1;
         /* The projected top owner's revocation immediately exposes the lower
