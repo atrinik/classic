@@ -343,7 +343,10 @@ environment variables never synthesize a selected-adapter identity.
  light data, and per-batch stable-slot uniforms independently. Static plateaus
  require source, instance, and light uploads to remain zero and skip the
  retained world pass; animation rows additionally permit only bounded
- actor-effect source and instance deltas. Stable-slot uniforms remain one
+ actor-effect source and instance deltas. Every animated frame publishes
+ bounded damage and never a full redraw (cold publication and the first light
+ upload finish during warmup); each minimap refresh adds at most one damage
+ frame of its own. Stable-slot uniforms remain one
  16 to 1024-byte push per submitted world batch.
 
  Live movement diagnostics use `--live-movement-route=/absolute/route.xml`
