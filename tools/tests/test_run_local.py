@@ -68,8 +68,8 @@ class RunLocalTests(unittest.TestCase):
     def test_containers_are_stopped_by_name_even_before_they_start(self) -> None:
         containers = run_local.Containers()
         with mock.patch.object(run_local.subprocess, "Popen",
-                               side_effect=KeyboardInterrupt), \
-             self.assertRaises(KeyboardInterrupt):
+                               side_effect=OSError("docker vanished")), \
+             self.assertRaises(OSError):
             containers.start("atrinik-run-local-server-1", ["true"])
         with mock.patch.object(run_local.subprocess, "run") as run:
             containers.stop_all()
@@ -131,13 +131,40 @@ class RunLocalTests(unittest.TestCase):
         self.assertEqual(commands, [["docker", "stop"], ["docker", "stop"], ["docker", "rm"]])
 
     def test_only_the_first_signal_counts(self) -> None:
-        run_local.stop_signal = None
+        self.addCleanup(setattr, run_local, "stop_signal", None)
         run_local.request_stop(signal.SIGHUP, None)
         run_local.request_stop(signal.SIGTERM, None)
         with self.assertRaises(run_local.Interrupted) as raised:
             run_local.check_stop()
         self.assertEqual(raised.exception.signum, signal.SIGHUP)
-        run_local.stop_signal = None
+
+    def test_waits_notice_a_stop_request(self) -> None:
+        self.addCleanup(setattr, run_local, "stop_signal", None)
+        process = mock.Mock()
+        process.poll.return_value = None
+        run_local.stop_signal = signal.SIGTERM
+        with self.assertRaises(run_local.Interrupted):
+            run_local.wait(process)
+        with tempfile.TemporaryDirectory() as directory, \
+             self.assertRaises(run_local.Interrupted):
+            run_local.wait_for_server(process, Path(directory) / "server.log")
+        with mock.patch.object(run_local.subprocess, "Popen") as popen, \
+             self.assertRaises(run_local.Interrupted):
+            run_local.Containers().start("c", ["true"])
+        popen.assert_not_called()
+
+    def test_ctrl_c_failing_a_child_reports_the_signal(self) -> None:
+        def sync() -> None:
+            os.kill(os.getpid(), signal.SIGINT)
+            raise run_local.subprocess.CalledProcessError(-2, "sync")
+
+        with tempfile.TemporaryDirectory() as directory, \
+             mock.patch.object(run_local, "ROOT", Path(directory)), \
+             mock.patch.object(run_local, "sync_dependencies", side_effect=sync), \
+             mock.patch("sys.stderr") as stderr:
+            self.assertEqual(run_local.main(["--server-only"]), 130)
+        stderr.write.assert_not_called()
+        self.assertIsNone(run_local.stop_signal)
 
     def test_sigterm_exits_143(self) -> None:
         with tempfile.TemporaryDirectory() as directory, \

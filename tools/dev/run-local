@@ -237,13 +237,13 @@ def client_command(name: str, port: int, fingerprint: str, build_directory: Path
 def wait_for_server(process: subprocess.Popen[bytes], log: Path) -> str:
     deadline = time.monotonic() + SERVER_READY_TIMEOUT
     while time.monotonic() < deadline:
+        check_stop()
         text = log.read_text(errors="replace") if log.exists() else ""
         match = FINGERPRINT.search(text)
         if match and READY in text:
             return match.group(1).lower()
         if process.poll() is not None:
             raise RunError(f"server exited with {process.returncode}; see {log}")
-        check_stop()
         time.sleep(0.5)
     raise RunError(f"server not ready after {SERVER_READY_TIMEOUT} s; see {log}")
 
@@ -280,6 +280,7 @@ class Containers:
 
     def start(self, name: str, command: list[str], log: Path | None = None
               ) -> subprocess.Popen[bytes]:
+        check_stop()  # Start nothing once a stop has been requested.
         # Record the name first, so cleanup still stops it if Popen fails late.
         index = len(self.started)
         self.started.append((name, None))
@@ -309,8 +310,8 @@ class Interrupted(Exception):
         self.signum = signum
 
 
-# The signal handler only records the first signal; the waits below notice it
-# and raise from ordinary code, so cleanup never races a handler.
+# The signal handler only records the first signal it handles; the waits below
+# notice it and raise from ordinary code, so cleanup never races a handler.
 stop_signal: int | None = None
 
 
@@ -448,6 +449,9 @@ def main(argv: list[str] | None = None) -> int:
     except Interrupted as interruption:
         return 128 + interruption.signum
     except (RunError, OSError, subprocess.CalledProcessError, ValueError, KeyError) as error:
+        # A Ctrl-C also reaches the children, which then fail; report the signal.
+        if stop_signal is not None:
+            return 128 + stop_signal
         print(f"run-local: {error}", file=sys.stderr)
         return 2
     finally:
@@ -459,6 +463,7 @@ def main(argv: list[str] | None = None) -> int:
         finally:
             for number, handler in previous.items():
                 signal.signal(number, handler)
+            stop_signal = None
 
 
 if __name__ == "__main__":
