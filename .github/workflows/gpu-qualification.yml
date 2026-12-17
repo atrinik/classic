@@ -131,6 +131,10 @@ jobs:
             runner: '["self-hosted","gpu-qualification","macos","minimum"]'
     runs-on: ${{ fromJSON(matrix.runner) }}
     timeout-minutes: 120
+    # packages: read lets the Linux rows pull the private runtime image.
+    permissions:
+      contents: read
+      packages: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -173,14 +177,22 @@ jobs:
         shell: bash
         env:
           ATRINIK_QUALIFICATION_SHADER_DIRECTORY: ${{ github.workspace }}/build/gpu-shaders
+          GHCR_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           if test "${RUNNER_OS}" = Linux; then
             python3 tools/ci/run_gpu_qualification.py \
               --source-root "${GITHUB_WORKSPACE}" --check-runtime
             python3 client/tools/dependencies.py sync --root client --refresh
+            # The runtime image is private; log in with the job's token and
+            # log out when the step ends, so no credential stays on the
+            # self-hosted runner.
+            trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
+            printf '%s' "${GHCR_TOKEN}" | docker login ghcr.io \
+              --username "${GITHUB_ACTOR}" --password-stdin
             docker pull "${CLASSIC_LINUX_IMAGE}"
             docker pull "${CLASSIC_LINUX_RUNTIME_IMAGE}"
+            docker logout ghcr.io >/dev/null
             docker run --rm --network none --user "$(id -u):$(id -g)" \
               --env HOME=/tmp/classic-home \
               --env ATRINIK_BENCHMARK_REVISION --env ATRINIK_BENCHMARK_DIRTY \

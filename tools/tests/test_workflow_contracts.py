@@ -184,6 +184,28 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertEqual(qualify.count("python3 ../tools/ci/run_gpu_qualification.py"), 4)
         self.assertIn("tools/ci/llvm_coverage.py,target=/workspace/tools/ci/llvm_coverage.py,readonly", check)
 
+    def test_gpu_qualification_pulls_the_private_runtime_image_with_the_job_token(self) -> None:
+        # linux-build is private: the Linux rows log in with the job's own
+        # token (packages: read, granted by the caller too) and log out again,
+        # so no registry credential stays on the self-hosted runner.
+        qualify = self.text("gpu-qualification.yml")
+        job = qualify[qualify.index("  qualify:"):]
+        self.assertIn("    permissions:\n      contents: read\n      packages: read\n    steps:", job)
+        configure = job[job.index("- name: Configure clean Release qualification build"):]
+        configure = configure[:configure.index("      - name: ", 1)]
+        self.assertIn("GHCR_TOKEN: ${{ github.token }}", configure)
+        login = configure.index("docker login ghcr.io")
+        self.assertLess(configure.index("trap 'docker logout ghcr.io"), login)
+        self.assertIn("--password-stdin", configure)
+        pulls = [configure.index('docker pull "${CLASSIC_LINUX_IMAGE}"'),
+                 configure.index('docker pull "${CLASSIC_LINUX_RUNTIME_IMAGE}"')]
+        self.assertLess(login, min(pulls))
+        self.assertLess(max(pulls), configure.index("docker logout ghcr.io >/dev/null\n"))
+        self.assertLess(configure.index("docker logout ghcr.io >/dev/null\n"), configure.index("docker run"))
+        check = self.text("check.yml")
+        caller = check[check.index("  gpu-qualification:"):check.index("  changes:")]
+        self.assertIn("      packages: read\n    uses: ./.github/workflows/gpu-qualification.yml", caller)
+
     def test_windows_font_baseline_is_separate_and_native_comparison_is_required(self) -> None:
         workflow = self.text("check.yml")
         build = workflow[workflow.index("  windows-test-build:"):workflow.index("  windows-test:")]
@@ -2540,7 +2562,16 @@ class WorkflowContractTests(unittest.TestCase):
         dependency_inputs = workflow[
             workflow.index("  dependency-inputs:") : workflow.index("  core:")
         ]
-        self.assertEqual(workflow.count("packages: read"), 1)
+        # Two grants only: the trusted GPU coverage job, and the call to the
+        # GPU qualification workflow, whose Linux rows pull the private
+        # runtime image.
+        self.assertEqual(workflow.count("packages: read"), 2)
+        qualification_call = workflow[
+            workflow.index("  gpu-qualification:") : workflow.index("  changes:")
+        ]
+        self.assertIn("packages: read", qualification_call)
+        coverage = workflow[workflow.index("    name: Trusted GPU renderer coverage"):]
+        self.assertIn("packages: read", coverage[: coverage.index("    steps:")])
         self.assertNotIn("packages: read", dependency_inputs)
         self.assertNotIn("docker/login-action", workflow)
         self.assertNotIn("packages: read", self.text("codeql.yml"))
