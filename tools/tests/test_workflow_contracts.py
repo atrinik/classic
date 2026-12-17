@@ -185,23 +185,32 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertIn("tools/ci/llvm_coverage.py,target=/workspace/tools/ci/llvm_coverage.py,readonly", check)
 
     def test_gpu_qualification_pulls_the_private_runtime_image_with_the_job_token(self) -> None:
-        # linux-build is private: the Linux rows log in with the job's own
-        # token (packages: read, granted by the caller too) and log out again,
-        # so no registry credential stays on the self-hosted runner.
+        # linux-build is private: a Linux-only step logs in with the job's own
+        # token (packages: read, granted by the caller too) in a throwaway
+        # Docker config, so no registry credential reaches the self-hosted
+        # runner user's config and no other step sees the token.
         qualify = self.text("gpu-qualification.yml")
         job = qualify[qualify.index("  qualify:"):]
         self.assertIn("    permissions:\n      contents: read\n      packages: read\n    steps:", job)
-        configure = job[job.index("- name: Configure clean Release qualification build"):]
+        self.assertEqual(job.count("${{ github.token }}"), 1)
+        pull = job[job.index("      - name: Pull pinned Linux build and runtime images"):]
+        pull = pull[:pull.index("      - name: ", 1)]
+        self.assertIn("        if: runner.os == 'Linux'\n", pull)
+        self.assertIn("GHCR_TOKEN: ${{ github.token }}", pull)
+        self.assertIn('DOCKER_CONFIG=$(mktemp -d "${RUNNER_TEMP}/ghcr-login.XXXXXX")', pull)
+        self.assertIn("export DOCKER_CONFIG", pull)
+        login = pull.index("docker login ghcr.io")
+        self.assertLess(pull.index("trap 'rm -rf -- \"${DOCKER_CONFIG}\"' EXIT"), login)
+        self.assertLess(pull.index("export DOCKER_CONFIG"), login)
+        self.assertIn("--password-stdin", pull)
+        self.assertLess(login, pull.index('docker pull "${CLASSIC_LINUX_IMAGE}"'))
+        self.assertLess(login, pull.index('docker pull "${CLASSIC_LINUX_RUNTIME_IMAGE}"'))
+        configure = job[job.index("      - name: Configure clean Release qualification build"):]
         configure = configure[:configure.index("      - name: ", 1)]
-        self.assertIn("GHCR_TOKEN: ${{ github.token }}", configure)
-        login = configure.index("docker login ghcr.io")
-        self.assertLess(configure.index("trap 'docker logout ghcr.io"), login)
-        self.assertIn("--password-stdin", configure)
-        pulls = [configure.index('docker pull "${CLASSIC_LINUX_IMAGE}"'),
-                 configure.index('docker pull "${CLASSIC_LINUX_RUNTIME_IMAGE}"')]
-        self.assertLess(login, min(pulls))
-        self.assertLess(max(pulls), configure.index("docker logout ghcr.io >/dev/null\n"))
-        self.assertLess(configure.index("docker logout ghcr.io >/dev/null\n"), configure.index("docker run"))
+        self.assertNotIn("docker pull", configure)
+        self.assertNotIn("GHCR_TOKEN", configure)
+        self.assertLess(job.index("Pull pinned Linux build and runtime images"),
+                        job.index("Configure clean Release qualification build"))
         check = self.text("check.yml")
         caller = check[check.index("  gpu-qualification:"):check.index("  changes:")]
         self.assertIn("      packages: read\n    uses: ./.github/workflows/gpu-qualification.yml", caller)

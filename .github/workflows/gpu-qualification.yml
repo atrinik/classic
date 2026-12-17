@@ -172,27 +172,34 @@ jobs:
           set -euo pipefail
           tools/ci/prepare_macos_llvm.sh "${RUNNER_TEMP}/classic-llvm-macos"
           echo "${RUNNER_TEMP}/classic-llvm-macos/llvm/bin" >>"${GITHUB_PATH}"
+      - name: Pull pinned Linux build and runtime images
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # linux-build is private. Log in with the job's token in a throwaway
+          # Docker config under the job's temporary directory, never the
+          # self-hosted runner user's own config, and remove it afterwards.
+          DOCKER_CONFIG=$(mktemp -d "${RUNNER_TEMP}/ghcr-login.XXXXXX")
+          export DOCKER_CONFIG
+          trap 'rm -rf -- "${DOCKER_CONFIG}"' EXIT
+          printf '%s' "${GHCR_TOKEN}" | docker login ghcr.io \
+            --username "${GITHUB_ACTOR}" --password-stdin
+          docker pull "${CLASSIC_LINUX_IMAGE}"
+          docker pull "${CLASSIC_LINUX_RUNTIME_IMAGE}"
       - name: Configure clean Release qualification build
         if: runner.os != 'Windows'
         shell: bash
         env:
           ATRINIK_QUALIFICATION_SHADER_DIRECTORY: ${{ github.workspace }}/build/gpu-shaders
-          GHCR_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           if test "${RUNNER_OS}" = Linux; then
             python3 tools/ci/run_gpu_qualification.py \
               --source-root "${GITHUB_WORKSPACE}" --check-runtime
             python3 client/tools/dependencies.py sync --root client --refresh
-            # The runtime image is private; log in with the job's token and
-            # log out when the step ends, so no credential stays on the
-            # self-hosted runner.
-            trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
-            printf '%s' "${GHCR_TOKEN}" | docker login ghcr.io \
-              --username "${GITHUB_ACTOR}" --password-stdin
-            docker pull "${CLASSIC_LINUX_IMAGE}"
-            docker pull "${CLASSIC_LINUX_RUNTIME_IMAGE}"
-            docker logout ghcr.io >/dev/null
             docker run --rm --network none --user "$(id -u):$(id -g)" \
               --env HOME=/tmp/classic-home \
               --env ATRINIK_BENCHMARK_REVISION --env ATRINIK_BENCHMARK_DIRTY \
