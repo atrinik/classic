@@ -1,16 +1,18 @@
 # Source-profile Windows qualification
 
 Official Windows packages continue to require the exact released runtime manifest
-approved by the static GPU fixture provenance contract. The workspace wrapper can
-instead qualify its selected source cohort with package version `0.0.0`. This is
+approved by the static GPU fixture provenance contract. A qualification caller
+can instead qualify a selected source cohort with package version `0.0.0`. (The
+retired `atrinik/atrinik` workspace wrapper was the only such caller; no tool in
+this repository supplies these inputs today.) This is
 an explicit unreleased source qualification, not official release acceptance or a
 claim that all selected content gameplay has been exercised.
 
-The wrapper supplies both staged `ATRINIK_PROFILE_CONTENT_DIR` and
+The caller supplies both staged `ATRINIK_PROFILE_CONTENT_DIR` and
 `ATRINIK_PROFILE_RESOURCES_DIR`, plus `ATRINIK_SOURCE_PROFILE_QUALIFICATION` (an
 absolute regular JSON file) and `ATRINIK_SOURCE_PROFILE_QUALIFICATION_SHA256`.
 It captures these coordinates under its source leases and mounts the staged
-inputs read-only. Ambient values are not a substitute for wrapper provenance.
+inputs read-only. Ambient values are not a substitute for that provenance.
 The closed JSON schema is:
 
 ```json
@@ -34,14 +36,14 @@ its exact digest, schema and celestial compatibility, complete sorted inventory,
 and every file size and digest. Its archetype artifact must exactly match the
 one approved for the static fixtures. Symlinks and unexpected files fail; only
 the existing `.atrinik-dependency.json` metadata exception is retained. The
-wrapper removes its validated private management marker before staging.
+caller removes its validated private management marker before staging.
 
 The package includes the exact public attestation at
 `server/attribution/source-profile-qualification.json`; verifier output includes
 `source_profile_qualification` and an explicitly unreleased runtime. The
 attestation contains only public source commits, dirty flags and a digest.
 Resources are a regular, nonempty staged tree whose source lease and inventory
-are owned by the wrapper. Native verification does not turn a self-authored
+are owned by the caller. Native verification does not turn a self-authored
 attestation into an independently trusted release signature.
 
 Without all explicit qualification inputs the default released-runtime checks

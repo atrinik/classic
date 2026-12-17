@@ -74,8 +74,8 @@ stress pass. A failure's working files are attributable at
 
 For a runtime idle/hang reproduction at Brynknot, the offline
 `--provision_scenario` interface accepts `--provision_preset brynknot-idle`.
-Use the wrapper's scenario workflow with an isolated state and protected password
-file. This preset saves a normal player and savebed at
+Run it against an isolated `tools/dev/run-local --offline` state with a
+protected password file (see `server/README.md`). This preset saves a normal player and savebed at
 `/shattered_islands/world_0_70` `(20,8)` through `player_provision_scenario()`,
 adds no extra inventory item, and preserves the world's current clock. It rejects
 existing account/player destinations. `basic-player` retains its empty character

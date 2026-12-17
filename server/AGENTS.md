@@ -29,7 +29,7 @@
   hidden/unpaid inventory checks, script/quest attributes, destination stack
   rejection, byte-based changed-text ink charging and atomic rejection before
   mutation. The offline `writing-books` scenario uses normal skill linking;
-  provision and run it only through an isolated wrapper state. See
+  provision and run it only in an isolated `tools/dev/run-local` state. See
   [`doc/BOOK_WRITING.md`](doc/BOOK_WRITING.md) for persistence, protocol revision
   1083, refill rules and acceptance observations.
 - While celestial-v1 runtime activation is inactive, preserve physical private-map
@@ -52,8 +52,8 @@
 - Keep `--content_benchmark`, `--content_benchmark_route`, and
   `--provision_scenario` offline: no listeners,
   plugins, metaserver, or console. Benchmark canonical logical map IDs; scenario
-  provisioning persists through normal account/password APIs. Use wrapper
-  profiles/states/scenarios. Fixed `brynknot-v1` walking routes use initialized
+  provisioning persists through normal account/password APIs. Use isolated
+  `tools/dev/run-local --offline` states. Fixed `brynknot-v1` walking routes use initialized
   maps and normal collision checks; static export is planning evidence, while
   traversal requires the live client to acknowledge each normal movement step.
   See [walking-route export](doc/WALKING_ROUTE.md).
@@ -103,8 +103,9 @@
 ## Validation and release
 
 - Follow root formatting and treat warnings/sanitizers as defects. Build/test
-  through `./atrinik build server --profile PROFILE --test`; runtime checks use
-  exact `topology show`/`up`/`ps`/`logs`/`down` with isolated state/scenario.
+  with the root `linux-debug` preset in the pinned `classic-build` image (root
+  README "Building"); runtime checks use `tools/dev/run-local` with an isolated
+  state and report its exact command, logs, and cleanup.
 - For substantial native logic, run the documented `llvm-coverage` preset and
   native LLVM LCOV export; pull-request CI also runs `linux-sanitizers`.
 - Classic has one release line. Preserve source, Windows package, checksum, and

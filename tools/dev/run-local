@@ -1,0 +1,470 @@
+#!/usr/bin/env python3
+"""Build Classic and run a local server plus client for everyday checks.
+
+The build uses the root CMake preset inside the pinned classic-build image, so
+the host needs only Docker and Python 3. The server runs in that same image on
+a free UDP port on 127.0.0.1, with its own state directory; the client runs in
+the qualified linux-build runtime image with the live desktop and GPU shared by
+tools/ci/linux_platform.py. Logs go to the build directory.
+
+There is no account or scenario machinery: create a character in the client.
+
+  tools/dev/run-local --gpu mesa --render-device /dev/dri/renderD128
+  tools/dev/run-local --gpu nvidia
+  tools/dev/run-local --server-only
+  tools/dev/run-local --no-build --exit-after 60 --gpu ...
+  tools/dev/run-local --offline -- --content_benchmark=/maps/a
+
+--offline runs the server once in the foreground with the given extra
+arguments (the server's offline modes open no listener) and starts no client.
+The state directory is mounted at /state inside the container and set to mode
+0700. Each state directory gets its own runtime and log directory under
+BUILD/run-local, and only one run may use a state directory at a time.
+
+The client image (linux-build) is private: log in first with
+`docker login ghcr.io` using a token that can read atrinik packages.
+--server-only and --offline need only the public classic-build image.
+"""
+
+from __future__ import annotations
+
+import argparse
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import time
+from typing import IO
+
+# Keep these equal to CLASSIC_LINUX_IMAGE and CLASSIC_LINUX_RUNTIME_IMAGE in
+# .github/workflows/gpu-qualification.yml (tools/tests/test_run_local.py checks).
+BUILD_IMAGE = ("ghcr.io/atrinik/classic-build:1.18.0@sha256:"
+               "86d3c4182dc786db8ace56d9d8dc57ff4f14c1c4f517b728547626f576280449")
+RUNTIME_IMAGE = ("ghcr.io/atrinik/linux-build:1.18.0@sha256:"
+                 "613cf43ab07634db005a28462a009c4c28c90dccb1b5175e13e8072b6dfe8d72")
+
+ROOT = Path(__file__).resolve().parents[2]
+PRESETS = ("linux-debug", "linux-release", "linux-sanitizers")
+FINGERPRINT = re.compile(r"QUIC certificate SHA-256:\s*([0-9a-fA-F]{64})")
+READY = "Server ready. Waiting for connections..."
+SERVER_READY_TIMEOUT = 120
+SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+# The same restrictions the qualification containers run with.
+HARDENING = ["--cap-drop", "ALL", "--security-opt", "no-new-privileges"]
+# Mount points inside the containers.
+SOURCE = "/workspace"
+RUN = "/run-local"
+STATE = "/state"
+
+
+class RunError(Exception):
+    pass
+
+
+def free_udp_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+        probe.bind(("127.0.0.1", 0))
+        return probe.getsockname()[1]
+
+
+def user_arguments() -> list[str]:
+    return ["--user", f"{os.getuid()}:{os.getgid()}", "--env", "HOME=/tmp/home"]
+
+
+def build_command(name: str, preset: str) -> list[str]:
+    script = f"""
+set -euo pipefail
+tools/ci/prepare_gpu_shaders.sh {SOURCE} build/downloads build/gpu-shaders
+cmake --preset {preset} -DATRINIK_GPU_SHADER_DIRECTORY={SOURCE}/build/gpu-shaders \\
+  -DCMAKE_TOOLCHAIN_FILE={SOURCE}/cmake/toolchains/llvm.cmake
+cmake --build --preset {preset} --parallel "$(nproc)"
+"""
+    return ["docker", "run", "--rm", "--init", "--name", name, *HARDENING,
+            *user_arguments(), "--mount", f"type=bind,source={ROOT},target={SOURCE}",
+            "--workdir", SOURCE, BUILD_IMAGE, "bash", "-c", script]
+
+
+def sync_dependencies() -> None:
+    """Sync the locked client and server inputs on the host."""
+    for component in ("client", "server"):
+        subprocess.run([sys.executable, f"{component}/tools/dependencies.py", "sync",
+                        "--root", component], cwd=ROOT, check=True)
+
+
+def session_directory(build_directory: Path, state: Path | None) -> Path:
+    """Runtime, assets and logs for one state directory.
+
+    A state inside the checkout gets a readable name (build/books gives
+    build-books); any other state gets its name plus a hash of its path.
+    """
+    if state is None:
+        return build_directory / "run-local" / "default"
+    if state.is_relative_to(ROOT):
+        label = "-".join(state.relative_to(ROOT).parts)
+    else:
+        digest = hashlib.sha256(str(state).encode()).hexdigest()[:12]
+        label = f"{state.name}-{digest}"
+    return build_directory / "run-local" / re.sub(r"[^A-Za-z0-9_.-]", "_", label)
+
+
+def check_state(state: Path) -> None:
+    if ROOT == state or ROOT.is_relative_to(state):
+        raise RunError(f"--state {state} contains the source tree; pick a dedicated directory")
+    if state == Path.home().resolve():
+        raise RunError("--state must not be the home directory; pick a dedicated directory")
+
+
+def lock_directory(directory: Path, name: str) -> IO[str]:
+    """Hold an exclusive lock for the whole run; the caller keeps the file open."""
+    directory.mkdir(parents=True, exist_ok=True)
+    lock = (directory / name).open("w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        lock.close()
+        raise RunError(f"another run-local is using {directory}") from None
+    return lock
+
+
+def ensure_runtime_image() -> None:
+    present = subprocess.run(["docker", "image", "inspect", RUNTIME_IMAGE],
+                             capture_output=True, check=False)
+    if present.returncode == 0:
+        return
+    pulled = subprocess.run(["docker", "pull", RUNTIME_IMAGE], check=False)
+    if pulled.returncode:
+        raise RunError("cannot pull the client image; it is private, so run "
+                       "`docker login ghcr.io` with a token that can read atrinik packages")
+
+
+def prepare_server_runtime(build_directory: Path, run_directory: Path, state: Path) -> None:
+    """Lay out a server working directory without touching the source tree."""
+    for path in (build_directory / "server/atrinik-server",
+                 build_directory / "server/libplugin_arena.so",
+                 build_directory / "server/libplugin_python.so",
+                 ROOT / "server/runtime/content/lib", ROOT / "server/runtime/content/maps"):
+        if not path.exists():
+            raise RunError(f"missing {path.relative_to(ROOT)}; build first (drop --no-build)")
+    runtime = run_directory / "server"
+    if runtime.exists():
+        shutil.rmtree(runtime)
+    runtime.mkdir(parents=True)
+    inside = Path(SOURCE) / build_directory.relative_to(ROOT) / "server"
+    links = {
+        "atrinik-server": inside / "atrinik-server",
+        "libplugin_arena.so": inside / "libplugin_arena.so",
+        "libplugin_python.so": inside / "libplugin_python.so",
+        "server.cfg": f"{SOURCE}/server/server.cfg",
+        "permissions.cfg": f"{SOURCE}/server/permissions.cfg",
+        "ca-bundle.crt": f"{SOURCE}/server/ca-bundle.crt",
+        # server.cfg names some files relative to ./data.
+        "data": f"{STATE}/server-data",
+    }
+    for name, target in links.items():
+        (runtime / name).symlink_to(target)
+    (run_directory / "assets").mkdir(exist_ok=True)
+    data = state / "server-data"
+    if not data.exists():
+        shutil.copytree(ROOT / "server/install_data", data, symlinks=True)
+    data.chmod(0o700)
+    (data / "tmp").mkdir(exist_ok=True)
+    (state / "client-config").mkdir(exist_ok=True)
+
+
+def mounts(run_directory: Path, state: Path) -> list[str]:
+    return ["--mount", f"type=bind,source={ROOT},target={SOURCE},readonly",
+            "--mount", f"type=bind,source={run_directory},target={RUN}",
+            "--mount", f"type=bind,source={state},target={STATE}"]
+
+
+def server_command(name: str, port: int, run_directory: Path, state: Path,
+                   extra: list[str] = ()) -> list[str]:
+    return ["docker", "run", "--rm", "--init", "--name", name, "--network", "host",
+            *HARDENING, *user_arguments(), *mounts(run_directory, state),
+            "--workdir", f"{RUN}/server", BUILD_IMAGE,
+            "./atrinik-server", "--no_console", f"--port_quic={port}",
+            "--port_mapping=off", "--stun_server=off", "--server_public=false",
+            f"--datapath={STATE}/server-data", f"--assetspath={RUN}/assets",
+            f"--libpath={SOURCE}/server/runtime/content/lib",
+            f"--mapspath={SOURCE}/server/runtime/content/maps",
+            f"--resourcespath={SOURCE}/server/resources", *extra]
+
+
+def desktop_arguments(display: str, gpu: str, render_devices: list[Path], audio: bool) -> list[str]:
+    command = [sys.executable, "-I", str(ROOT / "tools/ci/linux_platform.py"),
+               "--desktop", display, "--gpu", gpu]
+    for device in render_devices:
+        command += ["--render-device", str(device)]
+    if audio:
+        command.append("--audio")
+    result = subprocess.run(command, capture_output=True, text=True, check=False)
+    if result.returncode:
+        raise RunError(f"desktop capabilities: {result.stderr.strip()}")
+    report = json.loads(result.stdout)
+    arguments = report["docker_arguments"]
+    # The client shares the host network to reach the server on 127.0.0.1, so it
+    # already has the host's name; Docker refuses --hostname with host networking.
+    if "--hostname" in arguments:
+        index = arguments.index("--hostname")
+        if arguments[index + 1] != socket.gethostname():
+            raise RunError("unexpected X11 hostname from linux_platform")
+        del arguments[index:index + 2]
+    return arguments
+
+
+def client_command(name: str, port: int, fingerprint: str, build_directory: Path,
+                   run_directory: Path, state: Path, desktop: list[str],
+                   extra: list[str], environment: list[str] = ()) -> list[str]:
+    executable = Path(SOURCE) / build_directory.relative_to(ROOT) / "client/atrinik"
+    return ["docker", "run", "--rm", "--init", "--name", name, "--network", "host",
+            *HARDENING, "--tmpfs", "/tmp:rw,nosuid,nodev,mode=1777", *desktop,
+            *mounts(run_directory, state), "--env", "HOME=/tmp/home",
+            "--env", f"ATRINIK_CONFIG_DIR={STATE}/client-config",
+            *[argument for value in environment for argument in ("--env", value)],
+            "--workdir", f"{SOURCE}/client", RUNTIME_IMAGE,
+            "bash", "-c", 'mkdir -p "$HOME"; exec "$@"', "--",
+            str(executable), f"--server=127.0.0.1 {port} {fingerprint}",
+            "--stun_server=off", "--nometa", *extra]
+
+
+def wait_for_server(process: subprocess.Popen[bytes], log: Path) -> str:
+    deadline = time.monotonic() + SERVER_READY_TIMEOUT
+    while time.monotonic() < deadline:
+        check_stop()
+        text = log.read_text(errors="replace") if log.exists() else ""
+        match = FINGERPRINT.search(text)
+        if match and READY in text:
+            return match.group(1).lower()
+        if process.poll() is not None:
+            raise RunError(f"server exited with {process.returncode}; see {log}")
+        time.sleep(0.5)
+    raise RunError(f"server not ready after {SERVER_READY_TIMEOUT} s; see {log}")
+
+
+def stop(name: str, process: subprocess.Popen[bytes] | None) -> None:
+    """Stop a container by name, then remove it whatever state it reached.
+
+    The docker client may still be creating the container when a signal
+    arrives, so keep asking until the client exits, and finish with rm -f.
+    """
+    deadline = time.monotonic() + 20
+    while process is None or process.poll() is None:
+        subprocess.run(["docker", "stop", "--time", "10", name],
+                       capture_output=True, check=False)
+        if process is None:
+            break
+        if time.monotonic() >= deadline:
+            process.kill()
+            process.wait()
+            break
+        try:
+            process.wait(timeout=1)
+        except subprocess.TimeoutExpired:
+            pass
+    subprocess.run(["docker", "rm", "--force", name], capture_output=True, check=False)
+
+
+class Containers:
+    """Containers this run started; stop_all stops every one by name."""
+
+    def __init__(self) -> None:
+        self.started: list[tuple[str, subprocess.Popen[bytes] | None]] = []
+        self.files: list[IO[bytes]] = []
+
+    def start(self, name: str, command: list[str], log: Path | None = None
+              ) -> subprocess.Popen[bytes]:
+        check_stop()  # Start nothing once a stop has been requested.
+        # Record the name first, so cleanup still stops it if Popen fails late.
+        index = len(self.started)
+        self.started.append((name, None))
+        output = None
+        if log is not None:
+            output = log.open("wb")
+            self.files.append(output)
+        process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=output,
+                                   stderr=None if output is None else subprocess.STDOUT)
+        self.started[index] = (name, process)
+        return process
+
+    def failed(self) -> list[str]:
+        return [name for name, process in self.started
+                if process is not None and process.poll() not in (None, 0)]
+
+    def stop_all(self) -> None:
+        for name, process in reversed(self.started):
+            stop(name, process)
+        for output in self.files:
+            output.close()
+
+
+class Interrupted(Exception):
+    def __init__(self, signum: int) -> None:
+        super().__init__(signum)
+        self.signum = signum
+
+
+# The signal handler only records the first signal it handles; the waits below
+# notice it and raise from ordinary code, so cleanup never races a handler.
+stop_signal: int | None = None
+
+
+def request_stop(signum: int, frame: object) -> None:
+    global stop_signal
+    if stop_signal is None:
+        stop_signal = signum
+
+
+def check_stop() -> None:
+    if stop_signal is not None:
+        raise Interrupted(stop_signal)
+
+
+def wait(process: subprocess.Popen[bytes]) -> int:
+    while process.poll() is None:
+        check_stop()
+        time.sleep(0.2)
+    check_stop()
+    return process.returncode
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--preset", choices=PRESETS, default="linux-debug")
+    parser.add_argument("--no-build", action="store_true", help="use the existing build")
+    parser.add_argument("--state", type=Path,
+                        help="state directory (default BUILD/run-local/default/state); kept "
+                             "between runs, set to mode 0700")
+    parser.add_argument("--port", type=int, help="server UDP port (default: a free one)")
+    parser.add_argument("--server-only", action="store_true")
+    parser.add_argument("--offline", action="store_true",
+                        help="run the server once with the extra arguments, no client")
+    parser.add_argument("--display", choices=("x11", "wayland"),
+                        help="desktop session (default x11 when DISPLAY is set)")
+    parser.add_argument("--gpu", choices=("mesa", "nvidia"))
+    parser.add_argument("--render-device", type=Path, action="append", default=[],
+                        help="Mesa render node such as /dev/dri/renderD128")
+    parser.add_argument("--no-audio", action="store_true")
+    parser.add_argument("--client-env", action="append", default=[], metavar="NAME=VALUE",
+                        help="set an environment variable in the client container")
+    parser.add_argument("--exit-after", type=float, metavar="SECONDS",
+                        help="stop everything after this long (smoke tests)")
+    parser.add_argument("extra", nargs="*", metavar="ARGUMENT",
+                        help="after --: extra client arguments, or server arguments with --offline")
+    options = parser.parse_args(argv)
+    if not sys.platform.startswith("linux"):
+        parser.error("run-local supports Linux hosts")
+    if options.offline and not options.extra:
+        parser.error("--offline needs server arguments after --")
+    if options.offline and options.exit_after is not None:
+        parser.error("--offline runs until the server exits")
+    if not (options.server_only or options.offline) and options.gpu is None:
+        parser.error("--gpu is required unless --server-only or --offline")
+    if any(not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", value) for value in options.client_env):
+        parser.error("--client-env takes NAME=VALUE")
+    if options.port is not None and not 1024 <= options.port <= 65535:
+        parser.error("--port must be 1024-65535")
+
+    build_directory = ROOT / "build" / f"integrated-{options.preset}"
+    explicit_state = None if options.state is None else options.state.expanduser().resolve()
+    run_directory = session_directory(build_directory, explicit_state)
+    state = explicit_state or run_directory / "state"
+    logs = run_directory / "logs"
+    containers = Containers()
+    locks: list[IO[str]] = []
+    suffix = str(os.getpid())
+    global stop_signal
+    stop_signal = None
+    previous = {number: signal.signal(number, request_stop) for number in SIGNALS}
+    try:
+        check_state(state)
+        state.mkdir(parents=True, exist_ok=True)
+        # The server refuses data under a group- or world-writable directory.
+        state.chmod(0o700)
+        # One lock for this state's runtime and logs, one for the state itself
+        # (another preset may point at the same state).
+        locks.append(lock_directory(run_directory, "lock"))
+        locks.append(lock_directory(state, ".run-local.lock"))
+        desktop: list[str] = []
+        if not (options.server_only or options.offline):
+            display = options.display or ("x11" if os.environ.get("DISPLAY") else "wayland")
+            audio = (not options.no_audio and
+                     Path(os.environ.get("XDG_RUNTIME_DIR", "/nonexistent"), "pulse/native").exists())
+            desktop = desktop_arguments(display, options.gpu, options.render_device, audio)
+            ensure_runtime_image()
+            check_stop()
+        if not options.no_build:
+            sync_dependencies()
+            check_stop()
+            builder = containers.start(f"atrinik-run-local-build-{suffix}",
+                                       build_command(f"atrinik-run-local-build-{suffix}",
+                                                     options.preset))
+            if wait(builder):
+                raise RunError(f"build failed with {builder.returncode}")
+        logs.mkdir(parents=True, exist_ok=True)
+        prepare_server_runtime(build_directory, run_directory, state)
+        port = options.port or free_udp_port()
+        if options.offline:
+            name = f"atrinik-run-local-offline-{suffix}"
+            return wait(containers.start(name, server_command(
+                name, port, run_directory, state, options.extra)))
+        server_name = f"atrinik-run-local-server-{suffix}"
+        server_log = logs / "server.log"
+        server = containers.start(
+            server_name, server_command(server_name, port, run_directory, state), server_log)
+        fingerprint = wait_for_server(server, server_log)
+        print(f"server: 127.0.0.1:{port} (UDP), certificate {fingerprint}")
+        print(f"state:  {state}")
+        print(f"logs:   {logs}")
+        deadline = None if options.exit_after is None else time.monotonic() + options.exit_after
+        watched = server
+        if not options.server_only:
+            client_name = f"atrinik-run-local-client-{suffix}"
+            client = containers.start(client_name, client_command(
+                client_name, port, fingerprint, build_directory, run_directory, state,
+                desktop, options.extra, options.client_env), logs / "client.log")
+            watched = client
+            print("client: started; close its window to stop")
+        else:
+            print("server only; press Ctrl-C to stop")
+        while watched.poll() is None and server.poll() is None:
+            if deadline is not None and time.monotonic() >= deadline:
+                print(f"stopping after {options.exit_after:g} s")
+                break
+            check_stop()
+            time.sleep(0.5)
+        check_stop()
+        failed = containers.failed()
+        if failed:
+            print(f"exited with an error: {', '.join(failed)}; see {logs}", file=sys.stderr)
+            return 1
+        return 0
+    except Interrupted as interruption:
+        return 128 + interruption.signum
+    except (RunError, OSError, subprocess.CalledProcessError, ValueError, KeyError) as error:
+        # A Ctrl-C also reaches the children, which then fail; report the signal.
+        if stop_signal is not None:
+            return 128 + stop_signal
+        print(f"run-local: {error}", file=sys.stderr)
+        return 2
+    finally:
+        # Signals during cleanup only set the flag again, so cleanup finishes.
+        try:
+            containers.stop_all()
+            for lock in locks:
+                lock.close()
+        finally:
+            for number, handler in previous.items():
+                signal.signal(number, handler)
+            stop_signal = None
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

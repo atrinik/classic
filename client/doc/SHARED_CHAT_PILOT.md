@@ -9,8 +9,12 @@ not chat replacement or a qualified distribution feature.
 
 ## Explicit source-build inputs
 
-Configure the client with these additional CMake options in an owned
-Classic-derived wrapper profile/build plan:
+Configure the client with these additional CMake options, appended to the
+root `cmake --preset linux-debug` configure command (see the root README). The
+options stay in that build's cache, so run the client afterwards with
+`tools/dev/run-local --no-build`. Inside the build and client containers the
+repository is at `/workspace`, so keep the SDK and font pack under the checkout
+and give their `/workspace/...` paths:
 
 ```
 -DATRINIK_SHARED_CHAT_PILOT=ON
@@ -35,8 +39,10 @@ reverifies their hashes. The pack is bounded to 32 fonts, 32 MiB each and 64 MiB
 total. Missing, changed or incompatible inputs leave a visible generic error;
 text is never logged in that error.
 
-Run only an isolated wrapper-managed client with
-`ATRINIK_SHARED_CHAT_PILOT=1` to create the panel. The fixed 480×240 widget does
+Run only an isolated client, for example
+`tools/dev/run-local --client-env ATRINIK_SHARED_CHAT_PILOT=1 ...`, to create the
+panel (the SDK and font pack must be under the repository, mounted at
+`/workspace`). The fixed 480×240 widget does
 not persist its layout, transcript, draft, selection or history. It is admitted
 only when fully inside the window at 1:1 scale. Click its composer to focus;
 Escape releases focus. An outside click releases focus and is consumed. Standard
@@ -78,5 +84,5 @@ with the actual shared ABI/CPU renderer and a small fake Classic host. It checks
 ownership barriers, physical Enter identities, composition fences, output
 backpressure, exact presentation, stale attachment geometry, alpha mode and
 private-content lifetime. It uses the SDL dummy video driver and is **not** a
-real GPU or game embedding qualification. Required wrapper builds, native
+real GPU or game embedding qualification. Required preset builds, native
 coverage and isolated real-runtime acceptance remain separate evidence.

@@ -63,19 +63,13 @@
 - Operational language is “classic.” Historical `legacy-*` coordinates may
   appear only in provenance, import maps, migrated issue history, or archival
   references.
-- Build and run through the thin `atrinik/atrinik` wrapper with a profile based
-  on `classic`. Every runtime handoff includes the exact `topology show`, `up`,
-  `ps`, `logs`, and `down` lifecycle, an isolated state, prerequisites, expected
-  results, and cleanup.
-- Do not guess wrapper-generated paths or edit state used by a live process.
-  If broken local metadata prevents an authorized launch and public
-  inspect/retry/recovery cannot run, follow the wrapper's canonical
-  [local recovery](https://github.com/atrinik/atrinik/blob/main/docs/LOCAL_RECOVERY.md)
-  contract. Repair only the smallest owned coordinate after fresh path, object,
-  user, generation, ownership and current-use checks under exclusive
-  coordination; preserve the original evidence. Never rewrite a live
-  generation, adopt another task's state, fabricate ownership, or bypass
-  wrapper validation.
+- Build directly with the root CMake presets inside the pinned `classic-build`
+  image (README "Building"); use one `git worktree` and its own `build/` per
+  task. Run a local server and client with `tools/dev/run-local`, which keeps
+  state and logs under the build directory. Every runtime handoff names the
+  exact command, its state directory, prerequisites, expected results, and
+  cleanup. The retired `atrinik/atrinik` workspace wrapper is not used.
+- Never edit state used by a live process or another task's state directory.
 - Commits and pull-request titles use Conventional Commits. Preferred scopes are
   `client`, `server`, `editor`, `libatrinik`, `protocol`, `build`, `ci`, `docs`,
   and `release`.

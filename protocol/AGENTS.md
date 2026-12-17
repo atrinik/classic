@@ -9,14 +9,14 @@
   explicit. Define framing, field order, widths, signedness, byte order,
   lengths, limits, state transitions, and malformed-input behavior before
   changing a wire contract.
-- Update every producer, consumer, fixture, and lock file together through a
-  workspace profile. Remove a superseded command only after all selected
+- Update every producer, consumer, fixture, and lock file together in one
+  worktree. Remove a superseded command only after all selected
   consumers have moved; avoid indefinite parallel compatibility paths.
 - Keep parsers transactional and bounded. Cover truncated, oversized,
   out-of-order, unknown, and boundary-value input as well as round trips.
 - Validate with `python3 tools/generate.py --check`,
   `python3 -m unittest discover -s tests -p 'test_*.py'`, the repository CMake
-  and CTest suites, and wrapper builds for every affected consumer.
+  and CTest suites, and the root preset build for every affected consumer.
 - Commits and pull-request titles use Conventional Commits. Classic uses one
   repository-wide release line; update sibling consumers in the same pull
   request when generated bindings change.

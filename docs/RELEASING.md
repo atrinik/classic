@@ -811,7 +811,7 @@ and an isolated `ATRINIK_CONFIG_DIR`, then complete this acceptance checklist:
 
 Desktop acceptance requires those observations and must be reported separately
 from headless evidence. It authorizes no live game deployment or upgrade. Use
-the isolated wrapper topology lifecycle below for local server acceptance.
+the isolated `tools/dev/run-local` server below for local server acceptance.
 
 ## Rehearsal and verification
 
@@ -823,34 +823,24 @@ publishing job or write permissions. Run it before initial
 activation and after material release-pipeline changes. The versioned image
 build uses `push: false`.
 
-From the `atrinik/atrinik` wrapper root, verify the candidate source and runtime
-with an isolated classic profile and state:
+From a clean worktree of the candidate commit, build and test every module with
+the root `linux-release` preset in the pinned `classic-build` image (README
+"Building", with `linux-release` in place of `linux-debug`), then run it with an
+isolated state:
 
 ```sh
-./atrinik profile create classic-release-review --from classic
-./atrinik profile show classic-release-review
-./atrinik build protocol --profile classic-release-review --test
-./atrinik build libatrinik --profile classic-release-review --test
-./atrinik build server --profile classic-release-review --test
-./atrinik build client --profile classic-release-review --test
-./atrinik supply-chain audit --profile classic-release-review
-./atrinik state add classic-release-v5-6
-./atrinik topology show classic-release-review --json
-./atrinik up --name classic-release-v5-6 --profile classic-release-review \
-  --state classic-release-v5-6
-./atrinik ps classic-release-v5-6 --json
-./atrinik logs classic-release-v5-6 server --follow
-./atrinik down classic-release-v5-6
+tools/dev/run-local --preset linux-release --state build/classic-release-v5-6 \
+  --gpu nvidia
+tail -f build/integrated-linux-release/run-local/build-classic-release-v5-6/logs/server.log
 ```
 
-A classic editor wrapper build contract has not landed yet. Until it does,
-validate the maintained packaging helper from the wrapper root with
-`bash -n classic/editor/build.sh` and `shellcheck classic/editor/build.sh`;
-the root Check and Release Rehearsal workflows enforce the same contract.
+Validate the maintained editor packaging helper with
+`bash -n editor/build.sh` and `shellcheck editor/build.sh`; the root Check and
+Release Rehearsal workflows enforce the same contract.
 
-A display is required when the client is included. Confirm that the client can
-log in, load its map, and exchange commands with the paired server before
-stopping the topology. Verify downloaded files and attestations with:
+A display is required when the client is included (`--server-only` omits it).
+Confirm that the client can log in, load its map, and exchange commands with
+the paired server before closing it, which also stops the server. Verify downloaded files and attestations with:
 
 ```sh
 sha256sum --check SHA256SUMS
@@ -912,8 +902,8 @@ does not claim registry attestations or release provenance.
 This proves packaged map swap/reload identity and the isolated server lifecycle;
 it does not prove semantic map/player persistence, authenticated client login,
 gameplay, external networking, GPU rendering or audio. Those retain their separate
-acceptance paths. The normal wrapper lifecycle above builds a different artifact
-and cannot substitute for this final-container evidence.
+acceptance paths. The `run-local` check above builds a different artifact and
+cannot substitute for this final-container evidence.
 
 ## Failure, recovery, and rollback
 
@@ -955,9 +945,9 @@ before changing any retry policy.
 
 Before upgrading a production server, snapshot its state and retain the exact
 prior `content@main` Classic artifact coordinate. Roll back by stopping the
-topology, restoring that snapshot, selecting the prior immutable Classic
-commit/image and compatible content artifact in a classic-derived wrapper
-profile, then running the full supervised lifecycle above. A unified packaging version alone does not change
+server, restoring that snapshot, selecting the prior immutable Classic
+commit/image and compatible content artifact, then repeating the verification
+above against that commit. A unified packaging version alone does not change
 the wire protocol or save format; protocol, persistence, or content migrations
 must document their own compatibility and rollback requirements in the change
 that introduces them. Pre-consolidation releases and assets remain available

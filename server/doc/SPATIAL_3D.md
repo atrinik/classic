@@ -327,6 +327,7 @@ group and releases its capacity. Lighting requires the algorithm-2 cases in
 MAP_RENDERING.md.
 
 Run generated protocol checks and affected native CTest suites on the
-integrated revision through the pinned wrapper build. Offline unit evidence
+integrated revision with the root preset build in the pinned `classic-build`
+image. Offline unit evidence
 alone does not prove playable movement, live presentation, audible behavior or
 release hardware qualification. Record those acceptance results separately.

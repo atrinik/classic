@@ -81,35 +81,32 @@ also emit a terminated `BOOK` string.
 The `book_edit` server suite covers edits, copies, signing and serialization,
 quest/event attribute preservation, ink costs/refills, stacked items, hidden and
 unpaid items, bounded marks, stale custody/content and malformed/replayed packets.
-Run through the resolved Classic wrapper profile and the pinned CPU worker.
+Run it with the root `linux-debug` preset in the pinned `classic-build` image
+(root README "Building").
 
-For an isolated integrated check, the offline `writing-books` scenario preset
-provides normal Literacy/Inscription skills, three drafts, a populated source,
-full/dry pens and an ink bottle. From the workspace wrapper root, replace `NAME`
-and `PROFILE` with owned, task-specific coordinates:
+For an isolated integrated check, the server's offline `writing-books`
+provisioning preset provides normal Literacy/Inscription skills, three drafts,
+a populated source, full/dry pens and an ink bottle. From the repository root,
+with a task-specific state directory and a private (mode 0600) password file in
+it:
 
 ```sh
-./atrinik scenario create NAME --profile PROFILE --preset writing-books
-./atrinik scenario show NAME --json
-./atrinik topology show PROFILE --state scenario-NAME --json
-./atrinik up --name NAME --profile PROFILE --state scenario-NAME
-./atrinik ps NAME --json
-./atrinik logs NAME server --tail 200
-./atrinik logs NAME client --tail 200
+tools/dev/run-local --offline --state build/books -- --provision_scenario \
+  --provision_preset=writing-books --provision_account=NAME \
+  --provision_character=NAME --provision_archetype=ARCH \
+  --provision_password_file=/state/password
+tools/dev/run-local --no-build --state build/books --gpu nvidia
+tail -n 200 build/integrated-linux-debug/run-local/build-books/logs/server.log
+tail -n 200 build/integrated-linux-debug/run-local/build-books/logs/client.log
 ```
 
-Use the scenario's returned state coordinate if it differs. Observe editor open
+Observe editor open
 and Cancel without ink loss, rename/edit, copy with replacement confirmation,
 free signing, rejection of later changes, and dry-pen failure followed by refill
-and retry. Save, disconnect and restart the owned topology to verify persisted
+and retry. Save, disconnect and run `run-local` again to verify persisted
 title/text and signature metadata; test transfer through the normal inventory
 path. Unit serialization and process health alone are not these live observations.
-Inspect bounded logs, then stop only the owned topology:
-
-```sh
-./atrinik down NAME
-./atrinik ps NAME --json
-```
+Inspect bounded logs, then close the client, which stops the server.
 
 Keep scenario credentials and mutable state private. Content help, ink acquisition
 and the existing ink-bottle graphic remain owned by `atrinik/content@main` and

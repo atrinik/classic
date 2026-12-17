@@ -323,9 +323,15 @@ Offline local scenario provisioning
 -----------------------------------
 
 The server can provision one account and first-login character into an
-isolated, stopped data directory for local manual testing. The Atrinik
-workspace wrapper owns the supported workflow; use its `scenario` commands
-instead of invoking this mode directly or constructing account/player files.
+isolated, stopped data directory for local manual testing. Never construct
+account or player files by hand. Run it against a stopped `run-local` state with
+the password file inside that state directory (mounted at `/state`):
+
+```
+tools/dev/run-local --offline -- --provision_scenario \
+  --provision_account=NAME --provision_character=NAME \
+  --provision_archetype=ARCH --provision_password_file=/state/password
+```
 
 `--provision_scenario` requires `--provision_account`,
 `--provision_character`, `--provision_archetype`, and
@@ -352,12 +358,11 @@ warm in-memory lookups, swaps, and temporary-map reloads. Nine samples per map
 are collected by default; `--content_benchmark_iterations=1..100` overrides
 that count.
 
-Use the workspace wrapper with a dedicated profile and isolated state so the
-benchmark has exact component inputs and cannot mix its temporary map files
-with a running world. For example:
+Run it from the repository root with a dedicated state directory so its
+temporary map files cannot mix with a running world. For example:
 
 ```
-./atrinik run server --profile syntax-decision --state syntax-benchmark -- \
+tools/dev/run-local --offline --state build/syntax-benchmark -- \
   --content_benchmark=/maps/small,/maps/medium,/maps/large \
   --content_benchmark_iterations=9
 ```
@@ -381,10 +386,10 @@ read-only and refuses a legacy or invalid map. It also fails before emitting a
 map when the default 8,192-record bound would be exceeded; use
 `--celestial_inventory_limit=1..65535` to select a different explicit bound.
 
-Run it through a dedicated Classic-derived wrapper profile and isolated state:
+Run it with an isolated state directory:
 
 ```
-./atrinik run server --profile PROFILE --state STATE -- \
+tools/dev/run-local --offline --state build/celestial-inventory -- \
   --celestial_inventory=/maps/annotated,/maps/annotated_upper \
   --celestial_inventory_limit=8192
 ```

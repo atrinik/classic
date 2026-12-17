@@ -262,9 +262,8 @@ qualified immutable `linux-build` runtime from the same LLVM release cohort
 as the `classic-build` producer. The broad runtime includes the Vulkan loader
 and Mesa drivers omitted by the slim producer. `tools/ci/run_gpu_qualification.py`
 obtains the active X11 and audio session plus assigned GPU additions from
-`atrinik_workspace.linux_platform` and passes its successful JSON argument
-array directly to Docker. The runner supplies an assigned, verified wrapper
-checkout as `ATRINIK_QUALIFICATION_WORKSPACE_ROOT`,
+its sibling `tools/ci/linux_platform.py` and passes its successful JSON argument
+array directly to Docker. The runner supplies
 `ATRINIK_QUALIFICATION_GPU_KIND` (`mesa` or `nvidia`), and, for Mesa, its actual
 `ATRINIK_QUALIFICATION_RENDER_DEVICE`. `DISPLAY`, private `XAUTHORITY` and
 `XDG_RUNTIME_DIR` identify the assigned live desktop/audio session. The helper
