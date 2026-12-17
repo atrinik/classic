@@ -129,6 +129,17 @@ class RunLocalTests(unittest.TestCase):
         commands = [call.args[0][:2] for call in run.call_args_list]
         self.assertEqual(commands, [["docker", "stop"], ["docker", "stop"], ["docker", "rm"]])
 
+    def test_the_signal_handler_fires_once(self) -> None:
+        mask = signal.pthread_sigmask(signal.SIG_BLOCK, [])
+        try:
+            with self.assertRaises(run_local.Interrupted) as raised:
+                run_local.interrupt(signal.SIGTERM, None)
+            self.assertEqual(raised.exception.signum, signal.SIGTERM)
+            blocked = signal.pthread_sigmask(signal.SIG_BLOCK, [])
+            self.assertTrue(set(run_local.SIGNALS) <= blocked)
+        finally:
+            signal.pthread_sigmask(signal.SIG_SETMASK, mask)
+
     def test_sigterm_exits_143(self) -> None:
         with tempfile.TemporaryDirectory() as directory, \
              mock.patch.object(run_local, "ROOT", Path(directory)), \

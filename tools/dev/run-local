@@ -55,6 +55,7 @@ PRESETS = ("linux-debug", "linux-release", "linux-sanitizers")
 FINGERPRINT = re.compile(r"QUIC certificate SHA-256:\s*([0-9a-fA-F]{64})")
 READY = "Server ready. Waiting for connections..."
 SERVER_READY_TIMEOUT = 120
+SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 # The same restrictions the qualification containers run with.
 HARDENING = ["--cap-drop", "ALL", "--security-opt", "no-new-privileges"]
 # Mount points inside the containers.
@@ -285,9 +286,17 @@ class Containers:
         if log is not None:
             output = log.open("wb")
             self.files.append(output)
-        process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=output,
-                                   stderr=None if output is None else subprocess.STDOUT)
-        self.started[index] = (name, process)
+        # Hold signals until the process is recorded, so cleanup always has it;
+        # the child unblocks them before exec.
+        mask = signal.pthread_sigmask(signal.SIG_BLOCK, SIGNALS)
+        try:
+            process = subprocess.Popen(
+                command, stdin=subprocess.DEVNULL, stdout=output,
+                stderr=None if output is None else subprocess.STDOUT,
+                preexec_fn=lambda: signal.pthread_sigmask(signal.SIG_UNBLOCK, SIGNALS))
+            self.started[index] = (name, process)
+        finally:
+            signal.pthread_sigmask(signal.SIG_SETMASK, mask)
         return process
 
     def failed(self) -> list[str]:
@@ -308,10 +317,9 @@ class Interrupted(KeyboardInterrupt):
 
 
 def interrupt(signum: int, frame: object) -> None:
+    # Fire once: later signals wait until cleanup has stopped every container.
+    signal.pthread_sigmask(signal.SIG_BLOCK, SIGNALS)
     raise Interrupted(signum)
-
-
-SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -361,7 +369,7 @@ def main(argv: list[str] | None = None) -> int:
     locks: list[IO[str]] = []
     suffix = str(os.getpid())
     previous = {number: signal.signal(number, interrupt)
-                for number in (signal.SIGTERM, signal.SIGHUP)}
+                for number in SIGNALS}
     try:
         check_state(state)
         state.mkdir(parents=True, exist_ok=True)
@@ -423,23 +431,23 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     except Interrupted as interruption:
         return 128 + interruption.signum
-    except KeyboardInterrupt:
-        return 128 + signal.SIGINT
     except (RunError, OSError, subprocess.CalledProcessError, ValueError, KeyError) as error:
         print(f"run-local: {error}", file=sys.stderr)
         return 2
     finally:
-        # Hold further signals until every container is stopped; they are
-        # delivered to the restored handlers afterwards.
-        mask = signal.pthread_sigmask(signal.SIG_BLOCK, SIGNALS)
+        # Hold signals until every container is stopped, then discard any that
+        # arrived meanwhile (ignoring a pending signal drops it) and restore.
+        signal.pthread_sigmask(signal.SIG_BLOCK, SIGNALS)
         try:
             containers.stop_all()
             for lock in locks:
                 lock.close()
         finally:
+            for number in SIGNALS:
+                signal.signal(number, signal.SIG_IGN)
+            signal.pthread_sigmask(signal.SIG_UNBLOCK, SIGNALS)
             for number, handler in previous.items():
                 signal.signal(number, handler)
-            signal.pthread_sigmask(signal.SIG_SETMASK, mask)
 
 
 if __name__ == "__main__":
