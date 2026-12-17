@@ -31,8 +31,9 @@ BENCHMARK_ITERATIONS = 40
 ANIMATION_SOURCE_UPLOADS_PER_FRAME = 64
 ANIMATION_SOURCE_BYTES_PER_FRAME = 256 * 1024
 ANIMATION_INSTANCE_UPLOADS_PER_FRAME = 128
-# 126 changed 144-byte sprite instances per animated frame plus minimap deltas;
-# must match PLAYER_VIEW_BENCHMARK_ANIMATION_INSTANCE_BYTES_PER_FRAME.
+# 126 changed 144-byte sprite instances per animated frame plus minimap deltas,
+# enforced over all frames; must match
+# PLAYER_VIEW_BENCHMARK_ANIMATION_INSTANCE_BYTES_PER_FRAME.
 ANIMATION_INSTANCE_BYTES_PER_FRAME = 24 * 1024
 PRODUCTION_FIXTURES = (
     "smooth", "radial-light-smooth", "exit-cues", "living-outline-translucent",
@@ -563,8 +564,8 @@ def validate_record(record: dict) -> str:
     _require(steady["peak_retained_bytes"] >= steady["retained_bytes"],
              "steady-state retained peak is below retained bytes")
     if animation:
-        # Every animated primary frame publishes damage and never a full
-        # redraw; each minimap refresh may add one damage frame or be skipped.
+        # No full redraws; one damage frame per animated frame plus at most
+        # one per minimap refresh (a total, not a per-target attribution).
         _require(len(frames) <= map_statistics["damage_frames"] <= measured_map_frames and
                  map_statistics["full_redraws"] == 0 and
                  map_statistics["dirty_commands"] > 0 and
