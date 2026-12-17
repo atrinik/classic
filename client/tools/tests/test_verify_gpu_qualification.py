@@ -109,9 +109,9 @@ def record(name="dense-17x17-five-depth-1080p"):
     }
     if animation:
         map_statistics.update({
-            "full_redraws": 1, "damage_frames": 40, "damage_clear_batches": 40,
+            "full_redraws": 0, "damage_frames": 41, "damage_clear_batches": 41,
             "damage_pixels": 100, "damage_bytes": 1200,
-            "retained_frames": 43, "skipped_passes": 3,
+            "retained_frames": 44, "skipped_passes": 3,
             "dirty_commands": 1, "dirty_pixels": 200,
             "dirty_bytes": 2400,
             "render_commands": 100, "compiled_render_commands": 40,
@@ -129,10 +129,10 @@ def record(name="dense-17x17-five-depth-1080p"):
         })
         steady_state.update({
             "commands": 140, "batches": 120, "draws": 120,
-            "uploads": 119, "upload_bytes": 42_224,
+            "uploads": 118, "upload_bytes": 42_208,
             "source_uploads": 40, "source_upload_bytes": 40_960,
             "instance_uploads": 40, "instance_upload_bytes": 640,
-            "slot_uniform_uploads": 39, "slot_uniform_upload_bytes": 624,
+            "slot_uniform_uploads": 38, "slot_uniform_upload_bytes": 608,
         })
     steady_state["map"] = map_statistics
     return {
@@ -581,6 +581,37 @@ class VerifyGpuQualificationTests(unittest.TestCase):
         value["steady_state"]["draws"] = 36
         with self.assertRaisesRegex(ArtifactError, "bounded"):
             validate_record(value)
+
+    def test_animation_damage_and_full_redraw_bounds(self):
+        def animation(damage_frames, full_redraws=0, instance_bytes=640):
+            value = record("actor-door-roof-animation-25x25")
+            steady = value["steady_state"]
+            statistics = steady["map"]
+            statistics["damage_frames"] = damage_frames
+            statistics["damage_clear_batches"] = damage_frames
+            statistics["full_redraws"] = full_redraws
+            statistics["retained_frames"] = 44 - full_redraws
+            slots = steady["batches"] - 2 * damage_frames - full_redraws
+            steady["slot_uniform_uploads"] = slots
+            steady["slot_uniform_upload_bytes"] = slots * 16
+            steady["instance_upload_bytes"] = instance_bytes
+            steady["uploads"] = (steady["source_uploads"] + steady["instance_uploads"] +
+                                 slots)
+            steady["upload_bytes"] = (steady["source_upload_bytes"] + instance_bytes +
+                                      slots * 16)
+            return value
+
+        # Every minimap refresh skipped, or each one adding its own damage.
+        for damage_frames in (40, 44):
+            self.assertEqual(validate_record(animation(damage_frames)),
+                             "actor-door-roof-animation-25x25")
+        self.assertEqual(validate_record(animation(41, instance_bytes=40 * 24 * 1024)),
+                         "actor-door-roof-animation-25x25")
+        for value in (animation(39), animation(45), animation(40, full_redraws=1)):
+            with self.assertRaisesRegex(ArtifactError, "bounded retained damage"):
+                validate_record(value)
+        with self.assertRaisesRegex(ArtifactError, "instance deltas"):
+            validate_record(animation(41, instance_bytes=40 * 24 * 1024 + 1))
 
     def test_rejects_fenced_gpu_budget(self):
         value = record()
