@@ -79,6 +79,20 @@ metaserver_provider_t metaserver_get_provider(void);
 /** Clear selection/list and replace endpoints. Caller requests ST_META to refresh. */
 void metaserver_toggle_provider(void);
 
+/** Outcome of the latest completed directory refresh, for the server list. */
+typedef enum metaserver_list_status {
+    /** A directory was accepted, or no refresh has completed yet. */
+    METASERVER_LIST_OK,
+    /** No directory endpoint produced a usable listing. */
+    METASERVER_LIST_UNAVAILABLE,
+    /** A well-formed listing arrived but the local clock made it stale or
+     * not yet valid, so the computer's date and time are probably wrong. */
+    METASERVER_LIST_CLOCK
+} metaserver_list_status_t;
+
+/** Main-thread API: status of the latest completed current refresh. */
+metaserver_list_status_t metaserver_list_status(void);
+
 /** Publish completed current requests and start the latest pending refresh. */
 void metaserver_poll(void);
 

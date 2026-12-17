@@ -36,6 +36,7 @@ static size_t fetch_peak;
 static char fetched_directory[2][128];
 static char fetched_rendezvous[2][128];
 static bool fetch_server[2];
+static metaserver_list_status_t fetch_status[2];
 static bool shutdown_started;
 static bool shutdown_complete;
 
@@ -53,7 +54,8 @@ static void test_server_append(server_struct **servers, const char *name) {
 }
 
 /* This is the no-network worker seam in metaserver.c. */
-void metaserver_test_fetch(const client_metaserver_options_t *options, server_struct **servers) {
+metaserver_list_status_t metaserver_test_fetch(const client_metaserver_options_t *options,
+                                               server_struct **servers) {
     REQUIRE(options != NULL && options->count == 1 && servers != NULL);
 
     SDL_LockMutex(fetch_mutex);
@@ -80,9 +82,11 @@ void metaserver_test_fetch(const client_metaserver_options_t *options, server_st
     if (fetch_server[index]) {
         test_server_append(servers, index == 0 ? "obsolete" : "development");
     }
+    metaserver_list_status_t status = fetch_status[index];
     fetch_inflight--;
     SDL_BroadcastCondition(fetch_condition);
     SDL_UnlockMutex(fetch_mutex);
+    return status;
 }
 
 static void wait_for_fetch(size_t count) {
@@ -246,12 +250,14 @@ int main(void) {
     REQUIRE(strcmp(server_get_id(0)->name, "development") == 0);
     REQUIRE(strcmp(server_get_id(1)->name, "manual") == 0);
     REQUIRE(ms_connecting(-1) == 0);
+    REQUIRE(metaserver_list_status() == METASERVER_LIST_OK);
 
     /* A current request without results must finish cleanly and clear connecting. */
     metaserver_clear_data();
     REQUIRE(server_get_count() == 0);
     fetch_block = false;
     set_fetch_server(0, false);
+    fetch_status[0] = METASERVER_LIST_CLOCK;
     fetch_started = 0;
     fetch_captured = 0;
     fetch_release = false;
@@ -260,6 +266,11 @@ int main(void) {
     poll_until_idle();
     REQUIRE(server_get_count() == 0);
     REQUIRE(ms_connecting(-1) == 0);
+    /* A listing rejected for the local clock is reported, not shown as empty. */
+    REQUIRE(metaserver_list_status() == METASERVER_LIST_CLOCK);
+    /* Starting a new refresh forgets the previous outcome. */
+    metaserver_clear_data();
+    REQUIRE(metaserver_list_status() == METASERVER_LIST_OK);
 
     metaserver_deinit();
     client_metaserver_options_deinit(&clioption_settings.metaservers);

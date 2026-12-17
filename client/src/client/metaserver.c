@@ -55,6 +55,7 @@ static bool enabled;
 typedef struct metaserver_request {
     client_metaserver_options_t options;
     server_struct *servers;
+    metaserver_list_status_t status;
     uint64_t generation;
     bool done;
     bool cancelled;
@@ -64,6 +65,8 @@ static metaserver_request_t *active_request;
 static uint64_t request_generation;
 static bool refresh_pending;
 static metaserver_provider_t provider;
+/** Outcome of the latest completed current refresh (main thread only). */
+static metaserver_list_status_t list_status = METASERVER_LIST_OK;
 
 static void metaserver_request_free(metaserver_request_t *request) {
     server_struct *node, *tmp;
@@ -78,6 +81,7 @@ static void metaserver_request_free(metaserver_request_t *request) {
 static void metaserver_invalidate(void) {
     request_generation++;
     refresh_pending = false;
+    list_status = METASERVER_LIST_OK;
     SDL_LockMutex(metaserver_connecting_mutex);
     if (active_request != NULL) {
         active_request->cancelled = true;
@@ -362,15 +366,19 @@ server_struct *metaserver_add(const char *hostname,
 
 #ifdef CLIENT_METASERVER_TESTING
 /* The offline lifecycle test owns its transport and completion barriers. */
-void metaserver_test_fetch(const client_metaserver_options_t *options, server_struct **servers);
+metaserver_list_status_t metaserver_test_fetch(const client_metaserver_options_t *options,
+                                               server_struct **servers);
 #endif
 
 static int metaserver_thread(void *data) {
     metaserver_request_t *job = data;
 
 #ifdef CLIENT_METASERVER_TESTING
-    metaserver_test_fetch(&job->options, &job->servers);
+    job->status = metaserver_test_fetch(&job->options, &job->servers);
 #else
+    bool listed = false;
+    /* Set when a well-formed listing was rejected as dated in the future. */
+    bool clock_rejected = false;
     for (size_t i = job->options.count; i > 0; i--) {
         SDL_LockMutex(metaserver_connecting_mutex);
         bool cancelled = job->cancelled;
@@ -433,6 +441,12 @@ static int metaserver_thread(void *data) {
                                                                             cached_snapshot,
                                                                             cached_body,
                                                                             cached_body_size));
+            /* Only a listing dated beyond the skew allowance proves the local
+             * clock wrong; an expired one may be stale on the server side. */
+            if (received_valid && metaserver_directory_freshness(received_snapshot, now) ==
+                                      METASERVER_DIRECTORY_FUTURE) {
+                clock_rejected = true;
+            }
             if (received_valid && received_current && response_valid) {
                 uint64_t accepted_generation;
                 parsed = metaserver_direct_parse(body,
@@ -463,8 +477,12 @@ static int metaserver_thread(void *data) {
         free(cached_body);
         free(cache_path);
         if (parsed) {
+            listed = true;
             break;
         }
+    }
+    if (job->options.count > 0 && !listed) {
+        job->status = clock_rejected ? METASERVER_LIST_CLOCK : METASERVER_LIST_UNAVAILABLE;
     }
 
 #endif
@@ -493,6 +511,7 @@ void metaserver_poll(void) {
                 DL_DELETE(active_request->servers, node);
                 metaserver_server_add(node);
             }
+            list_status = active_request->status;
             ms_connecting(0);
         }
         metaserver_request_free(active_request);
@@ -522,6 +541,10 @@ void metaserver_get_servers(void) {
     refresh_pending = true;
     ms_connecting(1);
     metaserver_poll();
+}
+
+metaserver_list_status_t metaserver_list_status(void) {
+    return list_status;
 }
 
 metaserver_provider_t metaserver_get_provider(void) {

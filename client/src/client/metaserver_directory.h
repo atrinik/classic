@@ -12,7 +12,22 @@
 
 #define METASERVER_DIRECTORY_BODY_MAX (4U * 1024U * 1024U)
 #define METASERVER_DIRECTORY_SERVERS_MAX 512U
-#define METASERVER_DIRECTORY_CLOCK_SKEW_SECONDS 300U
+/**
+ * How far a listing's generated-at may be ahead of the local clock.
+ *
+ * generated-at is advisory: a player's clock that is slow (or set to the wrong
+ * time zone) must not hide the directory. Expiry remains strict.
+ */
+#define METASERVER_DIRECTORY_CLOCK_SKEW_SECONDS 86400U
+
+/** Freshness of a structurally valid snapshot against the local clock. */
+typedef enum metaserver_directory_freshness {
+    METASERVER_DIRECTORY_FRESH,
+    /** The local clock is at or after expires-at. */
+    METASERVER_DIRECTORY_EXPIRED,
+    /** generated-at is further ahead of the local clock than the allowed skew. */
+    METASERVER_DIRECTORY_FUTURE
+} metaserver_directory_freshness_t;
 
 typedef struct metaserver_directory_entry {
     char server_id[65];
@@ -38,6 +53,10 @@ typedef struct metaserver_directory_snapshot {
 bool metaserver_directory_parse(const char *body,
                                 size_t body_size,
                                 metaserver_directory_snapshot_t **snapshot);
+
+/** Classify a structurally valid snapshot; @p snapshot must not be NULL. */
+metaserver_directory_freshness_t
+metaserver_directory_freshness(const metaserver_directory_snapshot_t *snapshot, uint64_t now);
 
 /** Determine whether a structurally valid body is currently usable. */
 bool metaserver_directory_current(const metaserver_directory_snapshot_t *snapshot, uint64_t now);
