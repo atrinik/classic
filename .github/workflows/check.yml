@@ -93,6 +93,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && inputs.gpu_qualification
     permissions:
       contents: read
+      packages: read
     uses: ./.github/workflows/gpu-qualification.yml
 
   changes:

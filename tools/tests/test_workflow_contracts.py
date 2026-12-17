@@ -184,6 +184,37 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertEqual(qualify.count("python3 ../tools/ci/run_gpu_qualification.py"), 4)
         self.assertIn("tools/ci/llvm_coverage.py,target=/workspace/tools/ci/llvm_coverage.py,readonly", check)
 
+    def test_gpu_qualification_pulls_the_private_runtime_image_with_the_job_token(self) -> None:
+        # linux-build is private: a Linux-only step logs in with the job's own
+        # token (packages: read, granted by the caller too) in a throwaway
+        # Docker config, so no registry credential reaches the self-hosted
+        # runner user's config and no other step sees the token.
+        qualify = self.text("gpu-qualification.yml")
+        job = qualify[qualify.index("  qualify:"):]
+        self.assertIn("    permissions:\n      contents: read\n      packages: read\n    steps:", job)
+        self.assertEqual(job.count("${{ github.token }}"), 1)
+        pull = job[job.index("      - name: Pull pinned Linux build and runtime images"):]
+        pull = pull[:pull.index("      - name: ", 1)]
+        self.assertIn("        if: runner.os == 'Linux'\n", pull)
+        self.assertIn("GHCR_TOKEN: ${{ github.token }}", pull)
+        self.assertIn('DOCKER_CONFIG=$(mktemp -d "${RUNNER_TEMP}/ghcr-login.XXXXXX")', pull)
+        self.assertIn("export DOCKER_CONFIG", pull)
+        login = pull.index("docker login ghcr.io")
+        self.assertLess(pull.index("trap 'rm -rf -- \"${DOCKER_CONFIG}\"' EXIT"), login)
+        self.assertLess(pull.index("export DOCKER_CONFIG"), login)
+        self.assertIn("--password-stdin", pull)
+        self.assertLess(login, pull.index('docker pull "${CLASSIC_LINUX_IMAGE}"'))
+        self.assertLess(login, pull.index('docker pull "${CLASSIC_LINUX_RUNTIME_IMAGE}"'))
+        configure = job[job.index("      - name: Configure clean Release qualification build"):]
+        configure = configure[:configure.index("      - name: ", 1)]
+        self.assertNotIn("docker pull", configure)
+        self.assertNotIn("GHCR_TOKEN", configure)
+        self.assertLess(job.index("Pull pinned Linux build and runtime images"),
+                        job.index("Configure clean Release qualification build"))
+        check = self.text("check.yml")
+        caller = check[check.index("  gpu-qualification:"):check.index("  changes:")]
+        self.assertIn("      packages: read\n    uses: ./.github/workflows/gpu-qualification.yml", caller)
+
     def test_windows_font_baseline_is_separate_and_native_comparison_is_required(self) -> None:
         workflow = self.text("check.yml")
         build = workflow[workflow.index("  windows-test-build:"):workflow.index("  windows-test:")]
@@ -2540,7 +2571,16 @@ class WorkflowContractTests(unittest.TestCase):
         dependency_inputs = workflow[
             workflow.index("  dependency-inputs:") : workflow.index("  core:")
         ]
-        self.assertEqual(workflow.count("packages: read"), 1)
+        # Two grants only: the trusted GPU coverage job, and the call to the
+        # GPU qualification workflow, whose Linux rows pull the private
+        # runtime image.
+        self.assertEqual(workflow.count("packages: read"), 2)
+        qualification_call = workflow[
+            workflow.index("  gpu-qualification:") : workflow.index("  changes:")
+        ]
+        self.assertIn("packages: read", qualification_call)
+        coverage = workflow[workflow.index("    name: Trusted GPU renderer coverage"):]
+        self.assertIn("packages: read", coverage[: coverage.index("    steps:")])
         self.assertNotIn("packages: read", dependency_inputs)
         self.assertNotIn("docker/login-action", workflow)
         self.assertNotIn("packages: read", self.text("codeql.yml"))
