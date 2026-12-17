@@ -9,8 +9,12 @@ not chat replacement or a qualified distribution feature.
 
 ## Explicit source-build inputs
 
-Configure the client with these additional CMake options in a dedicated build
-(for example, appended to the root `cmake --preset` command):
+Configure the client with these additional CMake options, appended to the
+root `cmake --preset linux-debug` configure command (see the root README). The
+options stay in that build's cache, so run the client afterwards with
+`tools/dev/run-local --no-build`. Inside the build and client containers the
+repository is at `/workspace`, so keep the SDK and font pack under the checkout
+and give their `/workspace/...` paths:
 
 ```
 -DATRINIK_SHARED_CHAT_PILOT=ON

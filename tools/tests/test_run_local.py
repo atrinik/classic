@@ -25,6 +25,76 @@ class RunLocalTests(unittest.TestCase):
         pins = dict(re.findall(r"^  (CLASSIC_LINUX(?:_RUNTIME)?_IMAGE): (\S+)$", workflow, re.M))
         self.assertEqual(run_local.BUILD_IMAGE, pins["CLASSIC_LINUX_IMAGE"])
         self.assertEqual(run_local.RUNTIME_IMAGE, pins["CLASSIC_LINUX_RUNTIME_IMAGE"])
+        self.assertIn(run_local.BUILD_IMAGE, (ROOT / "README.md").read_text())
+
+    def test_containers_are_hardened(self) -> None:
+        build = ROOT / "build/integrated-linux-debug"
+        for command in (run_local.build_command("b", "linux-debug"),
+                        run_local.server_command("s", 40123, Path("/r"), Path("/s")),
+                        run_local.client_command("c", 40123, "ab" * 32, build, Path("/r"),
+                                                 Path("/s"), [], [])):
+            self.assertIn("--init", command)
+            self.assertEqual(command[command.index("--cap-drop") + 1], "ALL")
+            self.assertEqual(command[command.index("--security-opt") + 1], "no-new-privileges")
+
+    def test_each_state_has_its_own_session_directory(self) -> None:
+        build = ROOT / "build/integrated-linux-debug"
+        self.assertEqual(run_local.session_directory(build, None), build / "run-local/default")
+        self.assertEqual(run_local.session_directory(build, ROOT / "build/books"),
+                         build / "run-local/build-books")
+        elsewhere = run_local.session_directory(build, Path("/srv/x y"))
+        self.assertRegex(elsewhere.name, r"^x_y-[0-9a-f]{12}$")
+        self.assertNotEqual(elsewhere, run_local.session_directory(build, Path("/tmp/x y")))
+
+    def test_state_must_not_contain_the_checkout(self) -> None:
+        for state in (ROOT, ROOT.parent, Path("/")):
+            with self.assertRaises(run_local.RunError):
+                run_local.check_state(state)
+        run_local.check_state(ROOT / "build/state")
+
+    def test_a_state_directory_is_used_by_one_run_at_a_time(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            lock = run_local.lock_session(Path(directory) / "session")
+            try:
+                with self.assertRaisesRegex(run_local.RunError, "another run-local"):
+                    run_local.lock_session(Path(directory) / "session")
+            finally:
+                lock.close()
+            run_local.lock_session(Path(directory) / "session").close()
+
+    def test_containers_are_stopped_by_name_even_before_they_start(self) -> None:
+        containers = run_local.Containers()
+        with mock.patch.object(run_local.subprocess, "Popen",
+                               side_effect=KeyboardInterrupt), \
+             self.assertRaises(KeyboardInterrupt):
+            containers.start("atrinik-run-local-server-1", ["true"])
+        with mock.patch.object(run_local.subprocess, "run") as run:
+            containers.stop_all()
+        self.assertEqual(run.call_args.args[0],
+                         ["docker", "stop", "--time", "10", "atrinik-run-local-server-1"])
+
+    def test_main_stops_the_server_when_the_client_cannot_start(self) -> None:
+        server = mock.Mock()
+        server.poll.return_value = None
+        server.wait.return_value = 0
+        with tempfile.TemporaryDirectory() as directory, \
+             mock.patch.object(run_local, "ROOT", Path(directory)), \
+             mock.patch.object(run_local, "desktop_arguments", return_value=[]), \
+             mock.patch.object(run_local, "ensure_runtime_image"), \
+             mock.patch.object(run_local, "prepare_server_runtime"), \
+             mock.patch.object(run_local, "wait_for_server", return_value="ab" * 32), \
+             mock.patch.object(run_local.subprocess, "Popen",
+                               side_effect=[server, OSError("no docker")]), \
+             mock.patch.object(run_local.subprocess, "run") as run, \
+             mock.patch("sys.stdout"), mock.patch("sys.stderr"):
+            code = run_local.main(["--no-build", "--gpu", "nvidia",
+                                   "--state", str(Path(directory) / "state")])
+        self.assertEqual(code, 2)
+        stopped = [call.args[0][-1] for call in run.call_args_list
+                   if call.args[0][:2] == ["docker", "stop"]]
+        self.assertEqual(len(stopped), 2)
+        self.assertTrue(stopped[0].startswith("atrinik-run-local-client-"))
+        self.assertTrue(stopped[1].startswith("atrinik-run-local-server-"))
 
     def test_server_command_uses_state_port_and_no_publication(self) -> None:
         command = run_local.server_command("name", 40123, Path("/r"), Path("/s"))

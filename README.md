@@ -83,8 +83,14 @@ server on a free UDP port on 127.0.0.1 and a client connected to it. The server
 runs in the `classic-build` image; the client runs in the qualified
 `linux-build` runtime image with your desktop session and GPU, shared by
 `tools/ci/linux_platform.py`. State (server data and client configuration)
-lives in `build/integrated-linux-debug/run-local/state` and is kept between
-runs; logs are in `build/integrated-linux-debug/run-local/logs`.
+lives in `build/integrated-linux-debug/run-local/default/state` and is kept
+between runs; logs are in `build/integrated-linux-debug/run-local/default/logs`.
+
+The `linux-build` client image is private: run `docker login ghcr.io` first with
+a token that can read atrinik packages. `--server-only` and `--offline` need
+only the public `classic-build` image. On X11, set `XAUTHORITY` to your private
+authority file (for example `XAUTHORITY=~/.Xauthority`) if the session leaves it
+unset.
 
 ```sh
 tools/dev/run-local --gpu nvidia          # needs the NVIDIA Container Toolkit
@@ -94,9 +100,11 @@ tools/dev/run-local --no-build --exit-after 60 --gpu mesa --render-device ...
 ```
 
 It has no account or scenario setup: create an account and character in the
-client. Use `--state DIR` for another state directory, `--port N` for a fixed
-port, and pass extra client arguments after `--`. Delete the state directory to
-start from fresh data. Stopping the client (or Ctrl-C) stops the server.
+client. Use `--state DIR` for another state directory (run-local sets it to
+mode 0700; a state at `build/x` logs to `run-local/build-x/logs`), `--port
+N` for a fixed port, and pass extra client arguments after `--`. Only one run
+may use a state directory at a time. Delete the state directory to start from
+fresh data. Stopping the client (or Ctrl-C) stops the server.
 
 The `linux-release`, `linux-coverage`, and `linux-sanitizers` root presets use
 the same graph. Shared warning, coverage, and sanitizer options are explicit

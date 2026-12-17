@@ -72,7 +72,7 @@ client from the repository root with a dedicated, throwaway state directory:
 
 ```text
 tools/dev/run-local --no-build --state build/celestial-check --gpu nvidia
-tail -n 100 build/integrated-linux-debug/run-local/logs/server.log
+tail -n 100 build/integrated-linux-debug/run-local/build-celestial-check/logs/server.log
 ```
 
 With an authorized operator/debug client, hold `/settime` constant and run

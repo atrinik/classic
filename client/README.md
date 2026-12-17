@@ -350,8 +350,8 @@ environment variables never synthesize a selected-adapter identity.
  and `--live-movement-report=/absolute/new-report.jsonl` with the normal client
  startup and authenticated connection. Run them with `tools/dev/run-local` and an
  isolated state, passing the options after `--`; the client sees the repository
- at `/workspace` and the state directory at `/state`. The report path must not
- exist. A closed `live-movement-route`
+ read-only at `/workspace` and the state directory at `/state`, so put the
+ report under `/state`. The report path must not exist. A closed `live-movement-route`
  version-1 XML document specifies `timeout-ms`, `step-timeout-ms`, and ordered
  `checkpoint` elements with absolute server `map`, `x`, `y`, and keypad
  `direction`. The first checkpoint has direction 0 and verifies the start;

@@ -831,7 +831,7 @@ isolated state:
 ```sh
 tools/dev/run-local --preset linux-release --state build/classic-release-v5-6 \
   --gpu nvidia
-tail -f build/integrated-linux-release/run-local/logs/server.log
+tail -f build/integrated-linux-release/run-local/build-classic-release-v5-6/logs/server.log
 ```
 
 Validate the maintained editor packaging helper with

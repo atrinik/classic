@@ -96,8 +96,8 @@ tools/dev/run-local --offline --state build/books -- --provision_scenario \
   --provision_character=NAME --provision_archetype=ARCH \
   --provision_password_file=/state/password
 tools/dev/run-local --no-build --state build/books --gpu nvidia
-tail -n 200 build/integrated-linux-debug/run-local/logs/server.log
-tail -n 200 build/integrated-linux-debug/run-local/logs/client.log
+tail -n 200 build/integrated-linux-debug/run-local/build-books/logs/server.log
+tail -n 200 build/integrated-linux-debug/run-local/build-books/logs/client.log
 ```
 
 Observe editor open
