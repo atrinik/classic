@@ -20,7 +20,8 @@ if (NOT EXISTS "${ATRINIK_SOURCE_DIR}/resources/.atrinik-dependency.json" OR
         NOT EXISTS "${ATRINIK_SOURCE_DIR}/runtime/content/.atrinik-dependency.json")
     message(FATAL_ERROR
         "Locked runtime dependencies are missing; run "
-        "'python3 tools/dependencies.py sync' from the repository root")
+        "'python3 server/tools/dependencies.py sync --root server' from the "
+        "repository root")
 endif ()
 file(REMOVE_RECURSE "${ATRINIK_RUNTIME_DIR}")
 file(MAKE_DIRECTORY
