@@ -125,12 +125,21 @@ int main(int argc, char **argv) {
     REQUIRE(snapshot->servers[1].access_required);
     REQUIRE(metaserver_directory_current(snapshot, 1786222799));
     REQUIRE(!metaserver_directory_current(snapshot, 1786222800));
-    REQUIRE(!metaserver_directory_current(snapshot, 1786218899));
+    REQUIRE(metaserver_directory_freshness(snapshot, 1786222800) == METASERVER_DIRECTORY_EXPIRED);
+    /* A clock up to a day slow still sees the listing (5.132 rejected 5 minutes). */
+    REQUIRE(metaserver_directory_current(snapshot, 1786218899));
+    REQUIRE(metaserver_directory_current(snapshot, 1786219200 - 600));
+    REQUIRE(metaserver_directory_current(snapshot, 1786219200 - 86400));
+    REQUIRE(!metaserver_directory_current(snapshot, 1786219200 - 86401));
+    REQUIRE(metaserver_directory_freshness(snapshot, 1786219200 - 86401) ==
+            METASERVER_DIRECTORY_FUTURE);
+    REQUIRE(metaserver_directory_freshness(snapshot, 1786219200) == METASERVER_DIRECTORY_FRESH);
+    REQUIRE(!metaserver_directory_current(NULL, 1786219200));
     metaserver_directory_snapshot_t maximum_clock = *snapshot;
     maximum_clock.generated_at = UINT64_MAX;
     maximum_clock.expires_at = UINT64_MAX;
-    REQUIRE(!metaserver_directory_current(&maximum_clock, UINT64_MAX - 301U));
-    REQUIRE(metaserver_directory_current(&maximum_clock, UINT64_MAX - 300U));
+    REQUIRE(!metaserver_directory_current(&maximum_clock, UINT64_MAX - 86401U));
+    REQUIRE(metaserver_directory_current(&maximum_clock, UINT64_MAX - 86400U));
     REQUIRE(metaserver_directory_replacement_valid(snapshot, body, size, NULL, NULL, 0));
     metaserver_directory_snapshot_t older = *snapshot;
     older.generation = 41;

@@ -257,10 +257,21 @@ bool metaserver_directory_parse(const char *body,
     return true;
 }
 
+metaserver_directory_freshness_t
+metaserver_directory_freshness(const metaserver_directory_snapshot_t *snapshot, uint64_t now) {
+    if (now >= snapshot->expires_at) {
+        return METASERVER_DIRECTORY_EXPIRED;
+    }
+    if (snapshot->generated_at > now &&
+        snapshot->generated_at - now > METASERVER_DIRECTORY_CLOCK_SKEW_SECONDS) {
+        return METASERVER_DIRECTORY_FUTURE;
+    }
+    return METASERVER_DIRECTORY_FRESH;
+}
+
 bool metaserver_directory_current(const metaserver_directory_snapshot_t *snapshot, uint64_t now) {
-    return snapshot != NULL && now < snapshot->expires_at &&
-           (snapshot->generated_at <= now ||
-            snapshot->generated_at - now <= METASERVER_DIRECTORY_CLOCK_SKEW_SECONDS);
+    return snapshot != NULL &&
+           metaserver_directory_freshness(snapshot, now) == METASERVER_DIRECTORY_FRESH;
 }
 
 bool metaserver_directory_replacement_valid(const metaserver_directory_snapshot_t *candidate,

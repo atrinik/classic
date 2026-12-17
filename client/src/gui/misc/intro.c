@@ -391,6 +391,25 @@ void intro_show(void) {
                               COLOR_BLACK,
                               0,
                               NULL);
+    } else if (metaserver_list_status() == METASERVER_LIST_CLOCK) {
+        /* An empty list with no reason looks like the servers are down. */
+        text_show_shadow_root(FONT_ARIAL10,
+                              "Server list rejected: check your clock.",
+                              x + 105,
+                              y + 8,
+                              COLOR_RED,
+                              COLOR_BLACK,
+                              0,
+                              NULL);
+    } else if (metaserver_list_status() == METASERVER_LIST_UNAVAILABLE) {
+        text_show_shadow_root(FONT_ARIAL10,
+                              "Could not load the server list.",
+                              x + 105,
+                              y + 8,
+                              COLOR_RED,
+                              COLOR_BLACK,
+                              0,
+                              NULL);
     } else {
         text_show_shadow_root(FONT_ARIAL10,
                               "Select a secure server.",
