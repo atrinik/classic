@@ -78,8 +78,8 @@ Linux build workers. Build `src/server/admin_shutdown.c` as a shared library wit
 the normal build UID for peer rejection and once as root inside an isolated worker
 with a private root-owned tmpfs directory for request and receipt behavior. These
 fixtures use no production state. Runtime acceptance additionally requires a
-synthetic connected player observing warnings and checked shutdown in an isolated
-wrapper topology.
+synthetic connected player observing warnings and checked shutdown against an
+isolated `tools/dev/run-local` server.
 
 ## Access-token administration
 

@@ -6,8 +6,10 @@ and exact validation requirements.
 
 ## Workflow
 
-1. Initialize classic through the `atrinik/atrinik` wrapper.
-2. Create one full `classic` worktree and a profile based on `classic`.
+1. Clone classic and create one `git worktree` for the change (README
+   "Building"); each worktree keeps its own `build/`.
+2. Build and test with the root CMake presets in the pinned `classic-build`
+   image, and use `tools/dev/run-local` for a local server and client.
 3. Make the smallest coherent change across the owning subtrees.
 4. Add focused tests and run every affected dependency and consumer.
 5. Run `python3 tools/verify_import_history.py` and `git diff --check`.

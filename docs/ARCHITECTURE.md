@@ -20,11 +20,12 @@ The arrows are dependency direction. Protocol identifiers originate only in
 and presentation policy remain in server and client respectively. Editor is a
 packaging boundary for external Gridarta rather than a copy of its source.
 
-The `atrinik/atrinik` wrapper owns multi-repository composition: physical
-checkout initialization, classic worktrees, profiles, content/resource
-collection, builds, mutable state, deterministic scenarios, and supervised
-topologies. This repository must not reconstruct those paths or vendor the
-external inputs.
+Classic builds and runs on its own. Locked content, resources, and sound come
+from `client/tools/dependencies.py sync` and `server/tools/dependencies.py
+sync`; the root CMake presets build every module in the pinned `classic-build`
+image; `tools/dev/run-local` runs a local server and client with separate state.
+This repository must not vendor those external inputs. (The former
+`atrinik/atrinik` workspace wrapper is retired.)
 
 Root formatting, ignore, contribution, GitHub, dependency-update, validation,
 and release metadata are authoritative for the whole monorepo. The root release

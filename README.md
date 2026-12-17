@@ -37,38 +37,66 @@ the immutable `classic` runtime target derived from `main`; replacement
 development consumes the corresponding `main` target. Sound and resources also
 remain external so both implementations can consume compatible releases.
 
-## Workspace setup
+## Building
 
-Use the thin [`atrinik/atrinik`](https://github.com/atrinik/atrinik) wrapper. A
-normal initialization clones replacement development only; add classic
-explicitly when needed:
-
-```sh
-./atrinik init --with classic
-./atrinik status
-./atrinik topology show classic
-```
-
-Create a full monorepo worktree for coordinated work:
+Clone this repository on its own; it needs no workspace wrapper. Use one
+`git worktree` per change, so each has its own `build/`:
 
 ```sh
-./atrinik worktree create classic my-change --branch feat/my-change
-./atrinik profile create my-change --from classic
-./atrinik profile set my-change classic --worktree my-change
-./atrinik build server --profile my-change --test
-./atrinik build client --profile my-change --test
+git clone https://github.com/atrinik/classic.git
+cd classic
+git worktree add ../classic-my-change -b feat/my-change
 ```
 
-`./atrinik build all --profile my-change --test` uses the supported integrated
-CMake graph. That graph configures `protocol/` and `libatrinik/` once, then
-links the client and server to the same `Atrinik::Protocol` and
-`Atrinik::Core` targets. The root presets expose equivalent native builds:
+The supported Linux toolchain is the pinned `classic-build` image, so the host
+needs only Docker and Python 3. Fetch the locked content, resources, sound, and
+GPU shader inputs, then build and test with the root presets inside the image:
 
 ```sh
-cmake --preset linux-debug
-cmake --build --preset linux-debug
-ctest --preset linux-debug
+python3 client/tools/dependencies.py sync --root client
+python3 server/tools/dependencies.py sync --root server
+docker run --rm --user "$(id -u):$(id -g)" --env HOME=/tmp/home \
+  --volume "$PWD:/workspace" --workdir /workspace \
+  ghcr.io/atrinik/classic-build:1.18.0@sha256:86d3c4182dc786db8ace56d9d8dc57ff4f14c1c4f517b728547626f576280449 \
+  bash -c '
+    set -euo pipefail
+    tools/ci/prepare_gpu_shaders.sh /workspace build/downloads build/gpu-shaders
+    cmake --preset linux-debug -DATRINIK_GPU_SHADER_DIRECTORY=/workspace/build/gpu-shaders \
+      -DCMAKE_TOOLCHAIN_FILE=/workspace/cmake/toolchains/llvm.cmake
+    cmake --build --preset linux-debug
+    ctest --preset linux-debug
+  '
 ```
+
+Server tests that create private state refuse group- or world-writable parent
+directories; on hosts with a `002` umask, run `chmod g-w` on the checkout and
+its parents first.
+
+The root presets use the supported integrated CMake graph. That graph
+configures `protocol/` and `libatrinik/` once, then links the client and server
+to the same `Atrinik::Protocol` and `Atrinik::Core` targets.
+
+### Running a local server and client
+
+`tools/dev/run-local` builds the `linux-debug` preset as above, then starts a
+server on a free UDP port on 127.0.0.1 and a client connected to it. The server
+runs in the `classic-build` image; the client runs in the qualified
+`linux-build` runtime image with your desktop session and GPU, shared by
+`tools/ci/linux_platform.py`. State (server data and client configuration)
+lives in `build/integrated-linux-debug/run-local/state` and is kept between
+runs; logs are in `build/integrated-linux-debug/run-local/logs`.
+
+```sh
+tools/dev/run-local --gpu nvidia          # needs the NVIDIA Container Toolkit
+tools/dev/run-local --gpu mesa --render-device /dev/dri/renderD128
+tools/dev/run-local --server-only         # connect any client yourself
+tools/dev/run-local --no-build --exit-after 60 --gpu mesa --render-device ...
+```
+
+It has no account or scenario setup: create an account and character in the
+client. Use `--state DIR` for another state directory, `--port N` for a fixed
+port, and pass extra client arguments after `--`. Delete the state directory to
+start from fresh data. Stopping the client (or Ctrl-C) stops the server.
 
 The `linux-release`, `linux-coverage`, and `linux-sanitizers` root presets use
 the same graph. Shared warning, coverage, and sanitizer options are explicit

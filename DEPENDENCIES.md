@@ -8,7 +8,6 @@
 | `content@main` Classic target | `server/`, editor/runtime tooling | external immutable release artifact |
 | resources | `server/` and runtime collection | external release pinned by the server lock |
 | Gridarta | `editor/` | explicit external checkout supplied to `build.sh` |
-| organization supply inventory | all modules | `atrinik/atrinik` supply-chain inventory |
 
 The monorepo does not duplicate dependency versions at its root. Module lock
 files continue to prove standalone release fallback inputs. Integrated builds

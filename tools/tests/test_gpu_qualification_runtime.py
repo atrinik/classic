@@ -17,13 +17,10 @@ class QualificationRuntimeTests(unittest.TestCase):
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
         self.root = Path(self.directory.name)
-        (self.root / "atrinik_workspace").mkdir()
-        (self.root / "atrinik_workspace/linux_platform.py").touch()
         executable = self.root / "client/build/gpu-qualification/atrinik"
         executable.parent.mkdir(parents=True)
         executable.touch(mode=0o700)
         self.environment = {
-            "ATRINIK_QUALIFICATION_WORKSPACE_ROOT": str(self.root),
             "ATRINIK_QUALIFICATION_GPU_KIND": "mesa",
             "ATRINIK_QUALIFICATION_RENDER_DEVICE": "/dev/dri/renderD140",
             "CLASSIC_LINUX_RUNTIME_IMAGE": "ghcr.io/atrinik/linux-build:qualified@sha256:" + "a" * 64,
@@ -43,7 +40,9 @@ class QualificationRuntimeTests(unittest.TestCase):
             result = runtime.main(["--source-root", str(self.root), "--", "atrinik", "--gpu-player-view"])
         self.assertEqual(result, 7)
         probe = run.call_args_list[0].args[0]
-        self.assertIn("atrinik_workspace.linux_platform", probe)
+        self.assertEqual(probe[1:3], ["-I", str(runtime.PLATFORM_MODULE)])
+        self.assertTrue(runtime.PLATFORM_MODULE.is_file())
+        self.assertEqual(run.call_args_list[0].kwargs["cwd"], runtime.PLATFORM_MODULE.parent)
         self.assertEqual(probe[-2:], ["--render-device", "/dev/dri/renderD140"])
         arguments = run.call_args_list[1].args[0]
         self.assertIn("/dev/dri/renderD140", arguments)

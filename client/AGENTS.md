@@ -78,7 +78,7 @@
   bits and flushes optional private disk storage. Never import character `.tiles` files or
   persist client-renderer visibility in the account cache.
 - Live movement diagnostics use normal authenticated connections and movement
-  commands in an isolated wrapper scenario. Their closed route owns gameplay
+  commands against an isolated `tools/dev/run-local` server and state. Their closed route owns gameplay
   input, accepts only complete server map publications, and fails on divergence
   or deadlines. Arrival and presentation are separate evidence; offline snapshot
   replays do not prove live travel or movement performance.
@@ -116,8 +116,9 @@
   source lists. Add focused tests for renderer, input, parser, and lifecycle
   regressions.
 - Validate dependency changes with `python3 tools/dependencies.py verify` and
-  all native changes with `./atrinik build client --profile PROFILE --test`
-  from the workspace. Use the workspace topology lifecycle for live checks.
+  all native changes with the root `linux-debug` preset in the pinned
+  `classic-build` image (root README "Building"). Use `tools/dev/run-local` for
+  live checks.
 - For substantial native logic changes, also run the `llvm-coverage` preset
   and native LLVM LCOV export documented in `README.md`; keep source/test exclusions
   intentional.

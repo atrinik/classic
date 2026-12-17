@@ -66,15 +66,13 @@ and the effective overridden age so this boundary can be checked directly.
 
 ## Isolated verification
 
-Build and run a dedicated Classic-derived topology through the workspace
-wrapper. Keep state temporary and use the exact profile/topology names reported
-by the wrapper:
+Build and test with the root `linux-debug` preset in the pinned
+`classic-build` image (root README "Building"), then run a local server and
+client from the repository root with a dedicated, throwaway state directory:
 
 ```text
-./atrinik build classic-server --profile PROFILE --test
-./atrinik up --name TOPOLOGY --profile PROFILE --temporary-state --json
-./atrinik ps TOPOLOGY --json
-./atrinik logs TOPOLOGY server --tail 100
+tools/dev/run-local --no-build --state build/celestial-check --gpu nvidia
+tail -n 100 build/integrated-linux-debug/run-local/logs/server.log
 ```
 
 With an authorized operator/debug client, hold `/settime` constant and run
@@ -86,10 +84,7 @@ and starlight-only samples. Try malformed, extra-token, negative, and
 out-of-range input; permission denial must occur before the handler. Confirm
 that `/time`/`/settime`, saves, and restart state remain ordinary.
 
-Stop the exact topology after the run:
-
-```text
-./atrinik down TOPOLOGY
-```
+Close the client after the run, which stops the server, then delete
+`build/celestial-check`.
 
 Do not hand-edit server data or use a primary checkout for this procedure.

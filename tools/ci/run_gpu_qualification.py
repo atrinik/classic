@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Run one Linux GPU qualification process in its pinned compatible runtime.
 
-The assigned runner supplies the workspace module and actual desktop/GPU
-coordinates. Its capability report grants neither resource authority nor
-hardware qualification; admission remains with the coordinator.
+The assigned runner supplies the actual desktop/GPU coordinates; the sibling
+linux_platform.py turns them into explicit Docker capabilities. Its capability
+report grants neither resource authority nor hardware qualification; admission
+remains with the coordinator.
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ import subprocess
 import sys
 
 
+PLATFORM_MODULE = Path(__file__).resolve().with_name("linux_platform.py")
 FORWARDED_ENVIRONMENT = (
     "ATRINIK_BENCHMARK_REVISION", "ATRINIK_BENCHMARK_DIRTY",
     "ATRINIK_GPU_CONFORMANCE_DRIVER", "ATRINIK_GPU_CONFORMANCE_HARDWARE_TIER",
@@ -27,18 +29,14 @@ FORWARDED_ENVIRONMENT = (
 
 
 def desktop_arguments(environment: dict[str, str]) -> list[str]:
-    workspace = Path(environment["ATRINIK_QUALIFICATION_WORKSPACE_ROOT"])
-    if not workspace.is_absolute() or not (workspace / "atrinik_workspace/linux_platform.py").is_file():
-        raise ValueError("qualified runner must supply its verified workspace module")
     gpu = environment["ATRINIK_QUALIFICATION_GPU_KIND"]
     if gpu not in ("mesa", "nvidia"):
         raise ValueError("assigned GPU kind must be mesa or nvidia")
-    command = [sys.executable, "-m", "atrinik_workspace.linux_platform",
-               "--desktop", "x11", "--gpu", gpu, "--audio"]
+    command = [sys.executable, "-I", str(PLATFORM_MODULE), "--desktop", "x11", "--gpu", gpu, "--audio"]
     if gpu == "mesa":
         command += ["--render-device", environment["ATRINIK_QUALIFICATION_RENDER_DEVICE"]]
     # Check completion before parsing: failed session probes produce no report.
-    result = subprocess.run(command, cwd=workspace, env=environment,
+    result = subprocess.run(command, cwd=PLATFORM_MODULE.parent, env=environment,
                             check=True, capture_output=True, text=True, timeout=30)
     report = json.loads(result.stdout)
     arguments = report.get("docker_arguments")

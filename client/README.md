@@ -348,8 +348,10 @@ environment variables never synthesize a selected-adapter identity.
 
  Live movement diagnostics use `--live-movement-route=/absolute/route.xml`
  and `--live-movement-report=/absolute/new-report.jsonl` with the normal client
- startup and authenticated connection. Run them through an isolated wrapper
- scenario; the report path must not exist. A closed `live-movement-route`
+ startup and authenticated connection. Run them with `tools/dev/run-local` and an
+ isolated state, passing the options after `--`; the client sees the repository
+ at `/workspace` and the state directory at `/state`. The report path must not
+ exist. A closed `live-movement-route`
  version-1 XML document specifies `timeout-ms`, `step-timeout-ms`, and ordered
  `checkpoint` elements with absolute server `map`, `x`, `y`, and keypad
  `direction`. The first checkpoint has direction 0 and verifies the start;
@@ -368,8 +370,8 @@ environment variables never synthesize a selected-adapter identity.
  observation period before producing coverage and frame-time quantiles.
  CPU stage totals, renderer work, uploads, asset queues, and connection health
  are recorded separately. GPU host submission and fence timings are not
- hardware GPU execution time. The wrapper binds content, scenario, source and
- runtime settings to the report. Live routes exercise the server, map changes,
+ hardware GPU execution time. Record the content, source and runtime
+ coordinates of the run alongside the report. Live routes exercise the server, map changes,
  assets and NPCs; snapshot benchmarks remain separate renderer diagnostics.
 
  Optional `--live-movement-initial-capture=/absolute/initial.png` and
@@ -571,4 +573,4 @@ Book writing
  Focused regression validation is `ctest --test-dir BUILD -R client-book-edit
  --output-on-failure`; the normal client suite also exercises command dispatch and
  retained popup/GPU behavior. Use the documented llvm-coverage preset for native
- coverage, and the workspace wrapper for integrated client/server execution.
+ coverage, and `tools/dev/run-local` for integrated client/server execution.

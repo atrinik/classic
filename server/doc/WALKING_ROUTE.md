@@ -45,7 +45,7 @@ ATRINIK_WALKING_ROUTE_END
 
 The real output has no XML declaration or comments. Subsequent directions are
 1..9 excluding 5; 8 is north, 6 east, 2 south and 4 west. Each checkpoint names
-the expected destination of exactly one normal movement command. The wrapper
+the expected destination of exactly one normal movement command. The caller
 extracts the bounded framed payload into an exclusive output artifact and
 records its SHA-256 together with actual producer/content provenance in
 companion evidence; provenance is not embedded in this strict client schema.
