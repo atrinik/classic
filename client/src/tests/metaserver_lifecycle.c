@@ -37,6 +37,8 @@ static char fetched_directory[2][128];
 static char fetched_rendezvous[2][128];
 static bool fetch_server[2];
 static metaserver_list_status_t fetch_status[2];
+/* Holds one fetch open after release so the test can observe in between. */
+static bool fetch_hold[2];
 static bool shutdown_started;
 static bool shutdown_complete;
 
@@ -66,7 +68,7 @@ metaserver_list_status_t metaserver_test_fetch(const client_metaserver_options_t
     }
     REQUIRE(index < 2);
     SDL_BroadcastCondition(fetch_condition);
-    while (fetch_block && !fetch_release) {
+    while ((fetch_block && !fetch_release) || fetch_hold[index]) {
         SDL_WaitCondition(fetch_condition, fetch_mutex);
     }
     REQUIRE(snprintf(fetched_directory[index],
@@ -106,6 +108,13 @@ static void wait_for_fetch(size_t count) {
 static void release_fetch(void) {
     SDL_LockMutex(fetch_mutex);
     fetch_release = true;
+    SDL_BroadcastCondition(fetch_condition);
+    SDL_UnlockMutex(fetch_mutex);
+}
+
+static void set_fetch_hold(size_t index, bool value) {
+    SDL_LockMutex(fetch_mutex);
+    fetch_hold[index] = value;
     SDL_BroadcastCondition(fetch_condition);
     SDL_UnlockMutex(fetch_mutex);
 }
@@ -234,8 +243,14 @@ int main(void) {
     manual = metaserver_add("manual.invalid", 13327, "manual", "test", "manual");
     REQUIRE(manual != NULL && server_get_count() == 1);
     set_fetch_server(1, true);
+    set_fetch_hold(1, true);
     release_fetch();
     poll_until_fetch(2);
+    /* The superseded request has been joined; its CLOCK must not be shown. */
+    metaserver_poll();
+    REQUIRE(metaserver_list_status() == METASERVER_LIST_OK);
+    REQUIRE(ms_connecting(-1) == 1);
+    set_fetch_hold(1, false);
     wait_for_capture(2);
     REQUIRE(get_fetch_peak() == 1);
     REQUIRE(strcmp(fetched_directory[0], "https://classic.meta.atrinik.org/index.xml") ==
