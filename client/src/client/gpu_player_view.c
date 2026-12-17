@@ -90,7 +90,13 @@
 #define PLAYER_VIEW_BENCHMARK_ANIMATION_SOURCE_UPLOADS_PER_FRAME 64U
 #define PLAYER_VIEW_BENCHMARK_ANIMATION_SOURCE_BYTES_PER_FRAME (256U * 1024U)
 #define PLAYER_VIEW_BENCHMARK_ANIMATION_INSTANCE_UPLOADS_PER_FRAME 128U
-#define PLAYER_VIEW_BENCHMARK_ANIMATION_INSTANCE_BYTES_PER_FRAME (16U * 1024U)
+/* The actor/door/roof fixture changes 126 sprite instances (144 bytes each)
+ * on every animated frame, and each minimap refresh can add its own changed
+ * instances. The budget is enforced over all measured frames: 24 KiB per frame
+ * keeps headroom for those exact deltas, while one complete re-upload of the
+ * 25x25 primary target (527616 bytes) on top of the other frames' deltas still
+ * exceeds it. */
+#define PLAYER_VIEW_BENCHMARK_ANIMATION_INSTANCE_BYTES_PER_FRAME (24U * 1024U)
 #define PLAYER_VIEW_DIAGNOSTIC_SIZE (8U * 1024U)
 #define PLAYER_VIEW_LIFECYCLE_EVENTS 12
 #define PLAYER_VIEW_LARGE_WIDTH 1920
@@ -3591,13 +3597,22 @@ static bool gpu_player_view_benchmark(const player_view_manifest_t *manifest,
         measured.slot_uniform_upload_count ==
             measured.batches - map_passes - measured.map_damage_clear_batches &&
         gpu_player_view_slot_uniform_uploads_bounded(&measured);
+    /* Animated frames must publish bounded damage, never a full redraw: the
+     * cold full redraws (first primary and minimap publication and the first
+     * light upload) all happen during warmup. Expect one damage frame per
+     * animated frame, plus one for each minimap refresh whose view changed
+     * since the minimap last drew. The total cannot attribute damage to a
+     * target, so it bounds rather than proves the primary frames. */
+    uint64_t animation_damage_limit =
+        PLAYER_VIEW_BENCHMARK_ITERATIONS + map_measured.auxiliary_map_draws;
     bool map_retention_verified =
         measured.map_full_redraws + measured.map_retained_frames == completed_maps &&
         measured.map_skipped_passes <= measured.map_retained_frames &&
         map_passes <= completed_maps &&
         (workload->animation_only
-             ? measured.map_damage_frames == PLAYER_VIEW_BENCHMARK_ITERATIONS &&
-                   measured.map_full_redraws > 0 && measured.map_dirty_commands > 0 &&
+             ? measured.map_damage_frames >= PLAYER_VIEW_BENCHMARK_ITERATIONS &&
+                   measured.map_damage_frames <= animation_damage_limit &&
+                   measured.map_full_redraws == 0 && measured.map_dirty_commands > 0 &&
                    measured.map_damage_pixels > 0
              : measured.map_full_redraws == 0 && measured.map_damage_frames == 0 &&
                    measured.map_retained_frames == completed_maps &&
@@ -3826,16 +3841,21 @@ static bool gpu_player_view_benchmark(const player_view_manifest_t *manifest,
                                        "<=",
                                        completed_maps);
         if (workload->animation_only) {
-            GPU_PLAYER_VIEW_APPEND_FAILURE(measured.map_damage_frames !=
+            GPU_PLAYER_VIEW_APPEND_FAILURE(measured.map_damage_frames <
                                                PLAYER_VIEW_BENCHMARK_ITERATIONS,
                                            "map.damage_frames",
                                            measured.map_damage_frames,
-                                           "==",
+                                           ">=",
                                            PLAYER_VIEW_BENCHMARK_ITERATIONS);
-            GPU_PLAYER_VIEW_APPEND_FAILURE(measured.map_full_redraws == 0U,
+            GPU_PLAYER_VIEW_APPEND_FAILURE(measured.map_damage_frames > animation_damage_limit,
+                                           "map.damage_frames",
+                                           measured.map_damage_frames,
+                                           "<=",
+                                           animation_damage_limit);
+            GPU_PLAYER_VIEW_APPEND_FAILURE(measured.map_full_redraws != 0U,
                                            "map.full_redraws",
                                            measured.map_full_redraws,
-                                           ">",
+                                           "==",
                                            0U);
             GPU_PLAYER_VIEW_APPEND_FAILURE(measured.map_dirty_commands == 0U,
                                            "map.dirty_commands",
