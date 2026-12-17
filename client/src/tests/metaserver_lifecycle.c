@@ -214,6 +214,8 @@ int main(void) {
     REQUIRE(manual != NULL && server_get_count() == 1);
     fetch_block = true;
     set_fetch_server(0, true);
+    /* The superseded request's outcome must never be published. */
+    fetch_status[0] = METASERVER_LIST_CLOCK;
     metaserver_get_servers();
     wait_for_fetch(1);
     selected_server = manual;

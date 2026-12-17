@@ -441,10 +441,12 @@ static int metaserver_thread(void *data) {
                                                                             cached_snapshot,
                                                                             cached_body,
                                                                             cached_body_size));
-            /* Only a listing dated beyond the skew allowance proves the local
-             * clock wrong; an expired one may be stale on the server side. */
-            if (received_valid && metaserver_directory_freshness(received_snapshot, now) ==
-                                      METASERVER_DIRECTORY_FUTURE) {
+            /* Only an otherwise acceptable listing dated beyond the skew
+             * allowance proves the local clock wrong; an expired one may be
+             * stale on the server side. */
+            if (received_valid && response_valid &&
+                metaserver_directory_freshness(received_snapshot, now) ==
+                    METASERVER_DIRECTORY_FUTURE) {
                 clock_rejected = true;
             }
             if (received_valid && received_current && response_valid) {
@@ -472,6 +474,10 @@ static int metaserver_thread(void *data) {
                                              cached_snapshot->generation,
                                              &accepted_generation,
                                              &job->servers);
+        }
+        if (!parsed && cache_valid &&
+            metaserver_directory_freshness(cached_snapshot, now) == METASERVER_DIRECTORY_FUTURE) {
+            clock_rejected = true;
         }
         metaserver_directory_free(cached_snapshot);
         free(cached_body);
@@ -529,6 +535,7 @@ void metaserver_poll(void) {
         LOG(ERROR, "Metaserver thread creation failed: %s", SDL_GetError());
         metaserver_request_free(active_request);
         active_request = NULL;
+        list_status = METASERVER_LIST_UNAVAILABLE;
         ms_connecting(0);
     }
 }

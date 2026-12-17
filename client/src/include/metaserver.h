@@ -85,8 +85,8 @@ typedef enum metaserver_list_status {
     METASERVER_LIST_OK,
     /** No directory endpoint produced a usable listing. */
     METASERVER_LIST_UNAVAILABLE,
-    /** A well-formed listing arrived but the local clock made it stale or
-     * not yet valid, so the computer's date and time are probably wrong. */
+    /** No listing was usable and a well-formed one was dated too far in the
+     * future, so the computer's clock is probably slow. */
     METASERVER_LIST_CLOCK
 } metaserver_list_status_t;
 
