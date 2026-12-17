@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import importlib.machinery
 import importlib.util
+import itertools
 import json
 from pathlib import Path
 import re
+import signal
 import tempfile
 from types import SimpleNamespace
 import unittest
@@ -47,20 +49,20 @@ class RunLocalTests(unittest.TestCase):
         self.assertNotEqual(elsewhere, run_local.session_directory(build, Path("/tmp/x y")))
 
     def test_state_must_not_contain_the_checkout(self) -> None:
-        for state in (ROOT, ROOT.parent, Path("/")):
+        for state in (ROOT, ROOT.parent, Path("/"), Path.home().resolve()):
             with self.assertRaises(run_local.RunError):
                 run_local.check_state(state)
         run_local.check_state(ROOT / "build/state")
 
     def test_a_state_directory_is_used_by_one_run_at_a_time(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            lock = run_local.lock_session(Path(directory) / "session")
+            lock = run_local.lock_directory(Path(directory) / "session", "lock")
             try:
                 with self.assertRaisesRegex(run_local.RunError, "another run-local"):
-                    run_local.lock_session(Path(directory) / "session")
+                    run_local.lock_directory(Path(directory) / "session", "lock")
             finally:
                 lock.close()
-            run_local.lock_session(Path(directory) / "session").close()
+            run_local.lock_directory(Path(directory) / "session", "lock").close()
 
     def test_containers_are_stopped_by_name_even_before_they_start(self) -> None:
         containers = run_local.Containers()
@@ -70,13 +72,14 @@ class RunLocalTests(unittest.TestCase):
             containers.start("atrinik-run-local-server-1", ["true"])
         with mock.patch.object(run_local.subprocess, "run") as run:
             containers.stop_all()
-        self.assertEqual(run.call_args.args[0],
-                         ["docker", "stop", "--time", "10", "atrinik-run-local-server-1"])
+        self.assertEqual([call.args[0] for call in run.call_args_list],
+                         [["docker", "stop", "--time", "10", "atrinik-run-local-server-1"],
+                          ["docker", "rm", "--force", "atrinik-run-local-server-1"]])
 
     def test_main_stops_the_server_when_the_client_cannot_start(self) -> None:
         server = mock.Mock()
-        server.poll.return_value = None
-        server.wait.return_value = 0
+        server.poll.side_effect = itertools.chain([None], itertools.repeat(0))
+        before = {number: signal.getsignal(number) for number in run_local.SIGNALS}
         with tempfile.TemporaryDirectory() as directory, \
              mock.patch.object(run_local, "ROOT", Path(directory)), \
              mock.patch.object(run_local, "desktop_arguments", return_value=[]), \
@@ -89,12 +92,50 @@ class RunLocalTests(unittest.TestCase):
              mock.patch("sys.stdout"), mock.patch("sys.stderr"):
             code = run_local.main(["--no-build", "--gpu", "nvidia",
                                    "--state", str(Path(directory) / "state")])
+            # The locks were released.
+            run_local.lock_directory(Path(directory) / "state", ".run-local.lock").close()
         self.assertEqual(code, 2)
-        stopped = [call.args[0][-1] for call in run.call_args_list
-                   if call.args[0][:2] == ["docker", "stop"]]
-        self.assertEqual(len(stopped), 2)
-        self.assertTrue(stopped[0].startswith("atrinik-run-local-client-"))
-        self.assertTrue(stopped[1].startswith("atrinik-run-local-server-"))
+        removed = [call.args[0][-1] for call in run.call_args_list
+                   if call.args[0][:3] == ["docker", "rm", "--force"]]
+        self.assertEqual(len(removed), 2)
+        self.assertTrue(removed[0].startswith("atrinik-run-local-client-"))
+        self.assertTrue(removed[1].startswith("atrinik-run-local-server-"))
+        self.assertEqual({number: signal.getsignal(number) for number in run_local.SIGNALS},
+                         before)
+
+    def test_a_state_in_use_by_another_preset_is_refused_before_building(self) -> None:
+        with tempfile.TemporaryDirectory() as directory, \
+             mock.patch.object(run_local, "ROOT", Path(directory)), \
+             mock.patch.object(run_local, "sync_dependencies") as sync, \
+             mock.patch("sys.stderr") as stderr:
+            state = Path(directory) / "state"
+            held = run_local.lock_directory(state, ".run-local.lock")
+            try:
+                code = run_local.main(["--preset", "linux-release", "--server-only",
+                                       "--state", str(state)])
+            finally:
+                held.close()
+        self.assertEqual(code, 2)
+        sync.assert_not_called()
+        self.assertIn("another run-local", "".join(
+            call.args[0] for call in stderr.write.call_args_list))
+
+    def test_a_signal_while_a_container_starts_still_removes_it(self) -> None:
+        process = mock.Mock()
+        process.poll.side_effect = itertools.chain([None, None], itertools.repeat(0))
+        process.wait.side_effect = run_local.subprocess.TimeoutExpired("docker", 1)
+        with mock.patch.object(run_local.subprocess, "run") as run:
+            run_local.stop("c", process)
+        commands = [call.args[0][:2] for call in run.call_args_list]
+        self.assertEqual(commands, [["docker", "stop"], ["docker", "stop"], ["docker", "rm"]])
+
+    def test_sigterm_exits_143(self) -> None:
+        with tempfile.TemporaryDirectory() as directory, \
+             mock.patch.object(run_local, "ROOT", Path(directory)), \
+             mock.patch.object(run_local, "sync_dependencies",
+                               side_effect=lambda: run_local.interrupt(signal.SIGTERM, None)), \
+             mock.patch.object(run_local, "build_command", return_value=["true"]):
+            self.assertEqual(run_local.main(["--server-only"]), 143)
 
     def test_server_command_uses_state_port_and_no_publication(self) -> None:
         command = run_local.server_command("name", 40123, Path("/r"), Path("/s"))

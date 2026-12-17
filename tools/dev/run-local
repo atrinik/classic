@@ -116,19 +116,19 @@ def session_directory(build_directory: Path, state: Path | None) -> Path:
 def check_state(state: Path) -> None:
     if ROOT == state or ROOT.is_relative_to(state):
         raise RunError(f"--state {state} contains the source tree; pick a dedicated directory")
-    if state == Path.home():
+    if state == Path.home().resolve():
         raise RunError("--state must not be the home directory; pick a dedicated directory")
 
 
-def lock_session(session: Path) -> IO[str]:
+def lock_directory(directory: Path, name: str) -> IO[str]:
     """Hold an exclusive lock for the whole run; the caller keeps the file open."""
-    session.mkdir(parents=True, exist_ok=True)
-    lock = (session / "lock").open("w")
+    directory.mkdir(parents=True, exist_ok=True)
+    lock = (directory / name).open("w")
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
         lock.close()
-        raise RunError(f"another run-local is using this state directory ({session})") from None
+        raise RunError(f"another run-local is using {directory}") from None
     return lock
 
 
@@ -247,17 +247,26 @@ def wait_for_server(process: subprocess.Popen[bytes], log: Path) -> str:
 
 
 def stop(name: str, process: subprocess.Popen[bytes] | None) -> None:
-    """Stop a container by name, even if its docker client never started."""
-    if process is not None and process.poll() is not None:
-        return
-    subprocess.run(["docker", "stop", "--time", "10", name],
-                   capture_output=True, check=False)
-    if process is None:
-        return
-    try:
-        process.wait(timeout=20)
-    except subprocess.TimeoutExpired:
-        process.kill()
+    """Stop a container by name, then remove it whatever state it reached.
+
+    The docker client may still be creating the container when a signal
+    arrives, so keep asking until the client exits, and finish with rm -f.
+    """
+    deadline = time.monotonic() + 20
+    while process is None or process.poll() is None:
+        subprocess.run(["docker", "stop", "--time", "10", name],
+                       capture_output=True, check=False)
+        if process is None:
+            break
+        if time.monotonic() >= deadline:
+            process.kill()
+            process.wait()
+            break
+        try:
+            process.wait(timeout=1)
+        except subprocess.TimeoutExpired:
+            pass
+    subprocess.run(["docker", "rm", "--force", name], capture_output=True, check=False)
 
 
 class Containers:
@@ -292,8 +301,17 @@ class Containers:
             output.close()
 
 
+class Interrupted(KeyboardInterrupt):
+    def __init__(self, signum: int) -> None:
+        super().__init__(signum)
+        self.signum = signum
+
+
 def interrupt(signum: int, frame: object) -> None:
-    raise KeyboardInterrupt
+    raise Interrupted(signum)
+
+
+SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -302,7 +320,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--preset", choices=PRESETS, default="linux-debug")
     parser.add_argument("--no-build", action="store_true", help="use the existing build")
     parser.add_argument("--state", type=Path,
-                        help="state directory (default BUILD/run-local/state); kept between runs")
+                        help="state directory (default BUILD/run-local/default/state); kept "
+                             "between runs, set to mode 0700")
     parser.add_argument("--port", type=int, help="server UDP port (default: a free one)")
     parser.add_argument("--server-only", action="store_true")
     parser.add_argument("--offline", action="store_true",
@@ -339,24 +358,19 @@ def main(argv: list[str] | None = None) -> int:
     state = explicit_state or run_directory / "state"
     logs = run_directory / "logs"
     containers = Containers()
-    lock: IO[str] | None = None
+    locks: list[IO[str]] = []
     suffix = str(os.getpid())
     previous = {number: signal.signal(number, interrupt)
                 for number in (signal.SIGTERM, signal.SIGHUP)}
     try:
         check_state(state)
-        if not options.no_build:
-            sync_dependencies()
-            builder = containers.start(f"atrinik-run-local-build-{suffix}",
-                                       build_command(f"atrinik-run-local-build-{suffix}",
-                                                     options.preset))
-            if builder.wait():
-                raise RunError(f"build failed with {builder.returncode}")
-        lock = lock_session(run_directory)
-        logs.mkdir(parents=True, exist_ok=True)
         state.mkdir(parents=True, exist_ok=True)
         # The server refuses data under a group- or world-writable directory.
         state.chmod(0o700)
+        # One lock for this state's runtime and logs, one for the state itself
+        # (another preset may point at the same state).
+        locks.append(lock_directory(run_directory, "lock"))
+        locks.append(lock_directory(state, ".run-local.lock"))
         desktop: list[str] = []
         if not (options.server_only or options.offline):
             display = options.display or ("x11" if os.environ.get("DISPLAY") else "wayland")
@@ -364,6 +378,14 @@ def main(argv: list[str] | None = None) -> int:
                      Path(os.environ.get("XDG_RUNTIME_DIR", "/nonexistent"), "pulse/native").exists())
             desktop = desktop_arguments(display, options.gpu, options.render_device, audio)
             ensure_runtime_image()
+        if not options.no_build:
+            sync_dependencies()
+            builder = containers.start(f"atrinik-run-local-build-{suffix}",
+                                       build_command(f"atrinik-run-local-build-{suffix}",
+                                                     options.preset))
+            if builder.wait():
+                raise RunError(f"build failed with {builder.returncode}")
+        logs.mkdir(parents=True, exist_ok=True)
         prepare_server_runtime(build_directory, run_directory, state)
         port = options.port or free_udp_port()
         if options.offline:
@@ -399,21 +421,25 @@ def main(argv: list[str] | None = None) -> int:
             print(f"exited with an error: {', '.join(failed)}; see {logs}", file=sys.stderr)
             return 1
         return 0
+    except Interrupted as interruption:
+        return 128 + interruption.signum
     except KeyboardInterrupt:
-        return 130
+        return 128 + signal.SIGINT
     except (RunError, OSError, subprocess.CalledProcessError, ValueError, KeyError) as error:
         print(f"run-local: {error}", file=sys.stderr)
         return 2
     finally:
-        previous_interrupt = signal.signal(signal.SIGINT, signal.SIG_IGN)
-        for number in previous:
-            signal.signal(number, signal.SIG_IGN)
-        containers.stop_all()
-        if lock is not None:
-            lock.close()
-        signal.signal(signal.SIGINT, previous_interrupt)
-        for number, handler in previous.items():
-            signal.signal(number, handler)
+        # Hold further signals until every container is stopped; they are
+        # delivered to the restored handlers afterwards.
+        mask = signal.pthread_sigmask(signal.SIG_BLOCK, SIGNALS)
+        try:
+            containers.stop_all()
+            for lock in locks:
+                lock.close()
+        finally:
+            for number, handler in previous.items():
+                signal.signal(number, handler)
+            signal.pthread_sigmask(signal.SIG_SETMASK, mask)
 
 
 if __name__ == "__main__":
