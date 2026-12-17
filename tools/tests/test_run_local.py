@@ -4,6 +4,7 @@ import importlib.machinery
 import importlib.util
 import itertools
 import json
+import os
 from pathlib import Path
 import re
 import signal
@@ -129,24 +130,52 @@ class RunLocalTests(unittest.TestCase):
         commands = [call.args[0][:2] for call in run.call_args_list]
         self.assertEqual(commands, [["docker", "stop"], ["docker", "stop"], ["docker", "rm"]])
 
-    def test_the_signal_handler_fires_once(self) -> None:
-        mask = signal.pthread_sigmask(signal.SIG_BLOCK, [])
-        try:
-            with self.assertRaises(run_local.Interrupted) as raised:
-                run_local.interrupt(signal.SIGTERM, None)
-            self.assertEqual(raised.exception.signum, signal.SIGTERM)
-            blocked = signal.pthread_sigmask(signal.SIG_BLOCK, [])
-            self.assertTrue(set(run_local.SIGNALS) <= blocked)
-        finally:
-            signal.pthread_sigmask(signal.SIG_SETMASK, mask)
+    def test_only_the_first_signal_counts(self) -> None:
+        run_local.stop_signal = None
+        run_local.request_stop(signal.SIGHUP, None)
+        run_local.request_stop(signal.SIGTERM, None)
+        with self.assertRaises(run_local.Interrupted) as raised:
+            run_local.check_stop()
+        self.assertEqual(raised.exception.signum, signal.SIGHUP)
+        run_local.stop_signal = None
 
     def test_sigterm_exits_143(self) -> None:
         with tempfile.TemporaryDirectory() as directory, \
              mock.patch.object(run_local, "ROOT", Path(directory)), \
              mock.patch.object(run_local, "sync_dependencies",
-                               side_effect=lambda: run_local.interrupt(signal.SIGTERM, None)), \
-             mock.patch.object(run_local, "build_command", return_value=["true"]):
+                               side_effect=lambda: os.kill(os.getpid(), signal.SIGTERM)), \
+             mock.patch.object(run_local.subprocess, "Popen") as popen:
             self.assertEqual(run_local.main(["--server-only"]), 143)
+        popen.assert_not_called()
+
+    def test_two_different_signals_while_running_still_clean_up(self) -> None:
+        server = mock.Mock()
+        polls = itertools.count()
+
+        def poll() -> int | None:
+            # Two distinct signals land together while the run is waiting.
+            if next(polls) == 0:
+                os.kill(os.getpid(), signal.SIGHUP)
+                os.kill(os.getpid(), signal.SIGTERM)
+                return None
+            return None if run_local.stop_signal is None else 0
+
+        server.poll.side_effect = poll
+        before = {number: signal.getsignal(number) for number in run_local.SIGNALS}
+        with tempfile.TemporaryDirectory() as directory, \
+             mock.patch.object(run_local, "ROOT", Path(directory)), \
+             mock.patch.object(run_local, "prepare_server_runtime"), \
+             mock.patch.object(run_local, "wait_for_server", return_value="ab" * 32), \
+             mock.patch.object(run_local.subprocess, "Popen", return_value=server), \
+             mock.patch.object(run_local.subprocess, "run") as run, \
+             mock.patch("sys.stdout"):
+            code = run_local.main(["--no-build", "--server-only",
+                                   "--state", str(Path(directory) / "state")])
+        self.assertEqual(code, 128 + signal.SIGHUP)
+        self.assertTrue(any(call.args[0][:3] == ["docker", "rm", "--force"]
+                            for call in run.call_args_list))
+        self.assertEqual({number: signal.getsignal(number) for number in run_local.SIGNALS},
+                         before)
 
     def test_server_command_uses_state_port_and_no_publication(self) -> None:
         command = run_local.server_command("name", 40123, Path("/r"), Path("/s"))

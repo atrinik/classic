@@ -243,6 +243,7 @@ def wait_for_server(process: subprocess.Popen[bytes], log: Path) -> str:
             return match.group(1).lower()
         if process.poll() is not None:
             raise RunError(f"server exited with {process.returncode}; see {log}")
+        check_stop()
         time.sleep(0.5)
     raise RunError(f"server not ready after {SERVER_READY_TIMEOUT} s; see {log}")
 
@@ -279,24 +280,16 @@ class Containers:
 
     def start(self, name: str, command: list[str], log: Path | None = None
               ) -> subprocess.Popen[bytes]:
-        # Record the name first, so an interrupt during Popen still stops it.
+        # Record the name first, so cleanup still stops it if Popen fails late.
         index = len(self.started)
         self.started.append((name, None))
         output = None
         if log is not None:
             output = log.open("wb")
             self.files.append(output)
-        # Hold signals until the process is recorded, so cleanup always has it;
-        # the child unblocks them before exec.
-        mask = signal.pthread_sigmask(signal.SIG_BLOCK, SIGNALS)
-        try:
-            process = subprocess.Popen(
-                command, stdin=subprocess.DEVNULL, stdout=output,
-                stderr=None if output is None else subprocess.STDOUT,
-                preexec_fn=lambda: signal.pthread_sigmask(signal.SIG_UNBLOCK, SIGNALS))
-            self.started[index] = (name, process)
-        finally:
-            signal.pthread_sigmask(signal.SIG_SETMASK, mask)
+        process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=output,
+                                   stderr=None if output is None else subprocess.STDOUT)
+        self.started[index] = (name, process)
         return process
 
     def failed(self) -> list[str]:
@@ -310,16 +303,34 @@ class Containers:
             output.close()
 
 
-class Interrupted(KeyboardInterrupt):
+class Interrupted(Exception):
     def __init__(self, signum: int) -> None:
         super().__init__(signum)
         self.signum = signum
 
 
-def interrupt(signum: int, frame: object) -> None:
-    # Fire once: later signals wait until cleanup has stopped every container.
-    signal.pthread_sigmask(signal.SIG_BLOCK, SIGNALS)
-    raise Interrupted(signum)
+# The signal handler only records the first signal; the waits below notice it
+# and raise from ordinary code, so cleanup never races a handler.
+stop_signal: int | None = None
+
+
+def request_stop(signum: int, frame: object) -> None:
+    global stop_signal
+    if stop_signal is None:
+        stop_signal = signum
+
+
+def check_stop() -> None:
+    if stop_signal is not None:
+        raise Interrupted(stop_signal)
+
+
+def wait(process: subprocess.Popen[bytes]) -> int:
+    while process.poll() is None:
+        check_stop()
+        time.sleep(0.2)
+    check_stop()
+    return process.returncode
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -368,8 +379,9 @@ def main(argv: list[str] | None = None) -> int:
     containers = Containers()
     locks: list[IO[str]] = []
     suffix = str(os.getpid())
-    previous = {number: signal.signal(number, interrupt)
-                for number in SIGNALS}
+    global stop_signal
+    stop_signal = None
+    previous = {number: signal.signal(number, request_stop) for number in SIGNALS}
     try:
         check_state(state)
         state.mkdir(parents=True, exist_ok=True)
@@ -386,20 +398,22 @@ def main(argv: list[str] | None = None) -> int:
                      Path(os.environ.get("XDG_RUNTIME_DIR", "/nonexistent"), "pulse/native").exists())
             desktop = desktop_arguments(display, options.gpu, options.render_device, audio)
             ensure_runtime_image()
+            check_stop()
         if not options.no_build:
             sync_dependencies()
+            check_stop()
             builder = containers.start(f"atrinik-run-local-build-{suffix}",
                                        build_command(f"atrinik-run-local-build-{suffix}",
                                                      options.preset))
-            if builder.wait():
+            if wait(builder):
                 raise RunError(f"build failed with {builder.returncode}")
         logs.mkdir(parents=True, exist_ok=True)
         prepare_server_runtime(build_directory, run_directory, state)
         port = options.port or free_udp_port()
         if options.offline:
             name = f"atrinik-run-local-offline-{suffix}"
-            return containers.start(name, server_command(
-                name, port, run_directory, state, options.extra)).wait()
+            return wait(containers.start(name, server_command(
+                name, port, run_directory, state, options.extra)))
         server_name = f"atrinik-run-local-server-{suffix}"
         server_log = logs / "server.log"
         server = containers.start(
@@ -423,7 +437,9 @@ def main(argv: list[str] | None = None) -> int:
             if deadline is not None and time.monotonic() >= deadline:
                 print(f"stopping after {options.exit_after:g} s")
                 break
+            check_stop()
             time.sleep(0.5)
+        check_stop()
         failed = containers.failed()
         if failed:
             print(f"exited with an error: {', '.join(failed)}; see {logs}", file=sys.stderr)
@@ -435,17 +451,12 @@ def main(argv: list[str] | None = None) -> int:
         print(f"run-local: {error}", file=sys.stderr)
         return 2
     finally:
-        # Hold signals until every container is stopped, then discard any that
-        # arrived meanwhile (ignoring a pending signal drops it) and restore.
-        signal.pthread_sigmask(signal.SIG_BLOCK, SIGNALS)
+        # Signals during cleanup only set the flag again, so cleanup finishes.
         try:
             containers.stop_all()
             for lock in locks:
                 lock.close()
         finally:
-            for number in SIGNALS:
-                signal.signal(number, signal.SIG_IGN)
-            signal.pthread_sigmask(signal.SIG_UNBLOCK, SIGNALS)
             for number, handler in previous.items():
                 signal.signal(number, handler)
 
