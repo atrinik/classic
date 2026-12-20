@@ -67,6 +67,19 @@ static void fire(object *pl, uint8_t dir, tag_t tag) {
     packet_free(packet);
 }
 
+/* Send a fire command without first clearing the action timer. */
+static void fire_now(object *pl, uint8_t dir, tag_t tag) {
+    player *controller = CONTR(pl);
+    socket_buffer_clear(controller->cs);
+
+    packet_struct *packet = packet_new(SERVER_CMD_FIRE, 16, 0);
+    packet_writer_write_uint8(packet, dir);
+    packet_writer_write_uint32(packet, tag);
+    packet_writer_write_uint32(packet, 0);
+    socket_command_fire(controller->cs, controller, packet->data, packet->len, 0);
+    packet_free(packet);
+}
+
 static bool queued_drawinfo_has(socket_struct *cs, const char *expected) {
     for (packet_struct *packet = cs->packets; packet != NULL; packet = packet->next) {
         if (packet->type != CLIENT_CMD_DRAWINFO) {
@@ -236,6 +249,73 @@ START_TEST(test_wand_cast_ignores_wizardry_level) {
 }
 END_TEST
 
+/* A cast dropped while the action timer runs is told so, once per window;
+ * a held fire key (no tag) stays silent. */
+START_TEST(test_fire_while_recovering_is_refused_with_a_word) {
+    mapstruct *map;
+    object *pl = fixture(&map, 15);
+    object *spell = give_firestorm(pl);
+    player *controller = CONTR(pl);
+    uint64_t cast = metrics_get(&controller->metrics, METRIC_CHARACTER_SPELLS_CAST);
+
+    controller->action_attack = global_round_tag + 10;
+    controller->fire_refused_until = 0;
+    int sp = pl->stats.sp;
+    fire_now(pl, 3, spell->count);
+    ck_assert(queued_drawinfo_has(controller->cs, "You are still recovering."));
+    ck_assert_int_eq(pl->stats.sp, sp);
+    ck_assert_uint_eq(metrics_get(&controller->metrics, METRIC_CHARACTER_SPELLS_CAST), cast);
+    ck_assert_uint_eq(controller->action_attack, global_round_tag + 10);
+
+    /* The same window says it once. */
+    fire_now(pl, 3, spell->count);
+    ck_assert(!queued_drawinfo_has(controller->cs, "You are still recovering."));
+
+    /* A held fire key with the spell readied is not told. */
+    player_apply(pl, spell, 0, 0);
+    ck_assert_ptr_eq(controller->equipment[PLAYER_EQUIP_WEAPON_RANGED], spell);
+    controller->fire_refused_until = 0;
+    fire_now(pl, 3, 0);
+    ck_assert(!queued_drawinfo_has(controller->cs, "You are still recovering."));
+    ck_assert_int_eq(pl->stats.sp, sp);
+}
+END_TEST
+
+/* A FIRE naming nothing she has, or with nothing readied, is told so. */
+START_TEST(test_fire_with_nothing_to_fire_is_refused_with_a_word) {
+    mapstruct *map;
+    object *pl = fixture(&map, 15);
+    player *controller = CONTR(pl);
+
+    controller->fire_refused_until = 0;
+    fire(pl, 3, UINT32_MAX);
+    ck_assert(queued_drawinfo_has(controller->cs, "You don't have that spell or skill."));
+    ck_assert_uint_eq(controller->action_attack, global_round_tag);
+
+    controller->fire_refused_until = 0;
+    ck_assert_ptr_null(controller->equipment[PLAYER_EQUIP_WEAPON_RANGED]);
+    fire(pl, 3, 0);
+    ck_assert(queued_drawinfo_has(controller->cs, "You have nothing readied to fire."));
+
+    /* A ranged slot holding something no skill fires fails the skill
+     * check, and is told so. */
+    object *ring = object_get();
+    ring->type = RING;
+    FREE_AND_COPY_HASH(ring->name, "ring");
+    ring = object_insert_into(ring, pl, INS_NO_MERGE);
+    controller->equipment[PLAYER_EQUIP_WEAPON_RANGED] = ring;
+    controller->fire_refused_until = 0;
+    fire(pl, 3, 0);
+    ck_assert(queued_drawinfo_has(controller->cs, "You lack the skill to use that."));
+    ck_assert_uint_eq(controller->action_attack, global_round_tag);
+
+    /* Asked again within the second, it adds no line. */
+    fire(pl, 3, 0);
+    ck_assert(!queued_drawinfo_has(controller->cs, "You lack the skill to use that."));
+    controller->equipment[PLAYER_EQUIP_WEAPON_RANGED] = NULL;
+}
+END_TEST
+
 static Suite *suite(void) {
     Suite *s = suite_create("spell");
     TCase *tc_core = tcase_create("Core");
@@ -249,6 +329,8 @@ static Suite *suite(void) {
     tcase_add_test(tc_core, test_readying_below_spell_level_is_refused);
     tcase_add_test(tc_core, test_readied_spell_is_rechecked_when_fired);
     tcase_add_test(tc_core, test_wand_cast_ignores_wizardry_level);
+    tcase_add_test(tc_core, test_fire_while_recovering_is_refused_with_a_word);
+    tcase_add_test(tc_core, test_fire_with_nothing_to_fire_is_refused_with_a_word);
 
     return s;
 }

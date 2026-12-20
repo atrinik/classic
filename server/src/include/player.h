@@ -264,6 +264,12 @@ struct pl_player {
 
     uint32_t action_attack;
 
+    /**
+     * Round tag before which a dropped FIRE is refused without another
+     * message (socket_command_fire_refuse).
+     */
+    uint32_t fire_refused_until;
+
     /** weapon_speed_left * 1000 and cast from float to int for client. */
     float action_timer;
 

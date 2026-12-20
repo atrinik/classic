@@ -3678,6 +3678,26 @@ void socket_command_move_path(socket_struct *ns,
     path_result_free(&result);
 }
 
+/**
+ * Tell the player why a FIRE was dropped, so a cast that cannot happen is
+ * never silent. One refusal is said per action-timer window, and at most
+ * one a second otherwise: a repeated key or quickslot press while the
+ * reason holds adds no further line.
+ * @param pl
+ * Player whose FIRE was dropped.
+ * @param message
+ * Why.
+ */
+static void socket_command_fire_refuse(player *pl, const char *message) {
+    if (global_round_tag < pl->fire_refused_until) {
+        return;
+    }
+
+    uint32_t quiet_until = global_round_tag + MAX(1, (uint32_t)MAX_TICKS);
+    pl->fire_refused_until = MAX(pl->action_attack, quiet_until);
+    draw_info(COLOR_WHITE, pl->ob, message);
+}
+
 void socket_command_fire(socket_struct *ns, player *pl, uint8_t *data, size_t len, size_t pos) {
     packet_reader_t reader;
     packet_reader_init_cursor(&reader, data, len, &pos);
@@ -3717,14 +3737,25 @@ void socket_command_fire(socket_struct *ns, player *pl, uint8_t *data, size_t le
     }
 
     if (!tmp) {
+        socket_command_fire_refuse(pl,
+                                   tag ? "You don't have that spell or skill."
+                                       : "You have nothing readied to fire.");
         return;
     }
 
     if (!check_skill_to_fire(pl->ob, tmp)) {
+        socket_command_fire_refuse(pl, "You lack the skill to use that.");
         return;
     }
 
     if (pl->action_attack > global_round_tag) {
+        /* A directional fire key (no tag) is pressed or held again and
+         * again in a fight, so telling it adds a line to almost every
+         * shot: only a named cast or skill use (a tag: /cast, a
+         * quickslot) is told it was dropped. */
+        if (tag) {
+            socket_command_fire_refuse(pl, "You are still recovering.");
+        }
         return;
     }
 
