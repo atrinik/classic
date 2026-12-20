@@ -296,6 +296,23 @@ START_TEST(test_fire_with_nothing_to_fire_is_refused_with_a_word) {
     ck_assert_ptr_null(controller->equipment[PLAYER_EQUIP_WEAPON_RANGED]);
     fire(pl, 3, 0);
     ck_assert(queued_drawinfo_has(controller->cs, "You have nothing readied to fire."));
+
+    /* A ranged slot holding something no skill fires fails the skill
+     * check, and is told so. */
+    object *ring = object_get();
+    ring->type = RING;
+    FREE_AND_COPY_HASH(ring->name, "ring");
+    ring = object_insert_into(ring, pl, INS_NO_MERGE);
+    controller->equipment[PLAYER_EQUIP_WEAPON_RANGED] = ring;
+    controller->fire_refused_until = 0;
+    fire(pl, 3, 0);
+    ck_assert(queued_drawinfo_has(controller->cs, "You lack the skill to use that."));
+    ck_assert_uint_eq(controller->action_attack, global_round_tag);
+
+    /* Asked again within the second, it adds no line. */
+    fire(pl, 3, 0);
+    ck_assert(!queued_drawinfo_has(controller->cs, "You lack the skill to use that."));
+    controller->equipment[PLAYER_EQUIP_WEAPON_RANGED] = NULL;
 }
 END_TEST
 
