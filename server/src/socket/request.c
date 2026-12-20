@@ -3749,9 +3749,10 @@ void socket_command_fire(socket_struct *ns, player *pl, uint8_t *data, size_t le
     }
 
     if (pl->action_attack > global_round_tag) {
-        /* A held fire key (no tag) keeps sending FIRE, and the first one
-         * after the timer fires: only a named cast or skill use, which
-         * nothing repeats for the player, is told it was dropped. */
+        /* A directional fire key (no tag) is pressed or held again and
+         * again in a fight, so telling it adds a line to almost every
+         * shot: only a named cast or skill use (a tag: /cast, a
+         * quickslot) is told it was dropped. */
         if (tag) {
             socket_command_fire_refuse(pl, "You are still recovering.");
         }
