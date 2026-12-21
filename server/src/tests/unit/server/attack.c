@@ -871,6 +871,42 @@ START_TEST(test_kill_experience_follows_damage_skill_participation) {
 }
 END_TEST
 
+START_TEST(test_kill_experience_cap_rises_with_monster_level) {
+    mapstruct *map;
+    object *pl;
+    /* The raw experience is always far above the cap at skill level 5. */
+    static const struct {
+        int level;
+        int64_t exp;
+    } cases[] = {{5, 560}, {6, 700}, {7, 840}, {8, 980}, {9, 1120}, {10, 1120}, {50, 1120}};
+
+    check_setup_env_pl(&map, &pl);
+    object *monster = arch_get("goblin");
+    monster->stats.exp = 1000;
+    for (size_t i = 0; i < arraysize(cases); i++) {
+        monster->level = cases[i].level;
+        ck_assert_int_eq(calc_skill_exp(pl, monster, 5), cases[i].exp);
+    }
+
+    /* Below the cap, experience is unaffected by the raised cap. */
+    monster->level = 6;
+    monster->stats.exp = 10;
+    ck_assert_int_eq(calc_skill_exp(pl, monster, 5), 140);
+
+    /* Lower-level monsters keep the plain cap. */
+    monster->level = 4;
+    monster->stats.exp = 100000;
+    ck_assert_int_eq(calc_skill_exp(pl, monster, 5), 560);
+
+    /* Books, traps and other non-monsters keep the plain cap. */
+    monster->type = BOOK;
+    monster->level = 9;
+    ck_assert_int_eq(calc_skill_exp(pl, monster, 5), 560);
+    monster->type = MONSTER;
+    object_destroy(monster);
+}
+END_TEST
+
 START_TEST(test_monster_kill_metrics_separate_named_variants) {
     mapstruct *map;
     object *pl;
@@ -1134,6 +1170,7 @@ static Suite *suite(void) {
     tcase_add_test(tc_core, test_attack_roll_adjust_describes_positional_bonuses);
     tcase_add_test(tc_core, test_attack_roll_adjust_describes_moved_target_penalty);
     tcase_add_test(tc_core, test_kill_experience_follows_damage_skill_participation);
+    tcase_add_test(tc_core, test_kill_experience_cap_rises_with_monster_level);
     tcase_add_test(tc_core, test_monster_kill_metrics_separate_named_variants);
     tcase_add_test(tc_core, test_zero_experience_kill_drops_loot);
     tcase_add_test(tc_core, test_monster_kill_drops_loot);
