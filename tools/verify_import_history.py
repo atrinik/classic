@@ -433,6 +433,28 @@ def verify_release_tags(manifest: dict[str, Any], release_history_ref: str) -> N
                     "run_attempts": {"38092568098": 1},
                 },
             },
+            "v5.135.0": {
+                "commit": "93696ec5f77cb23e87111a2c8950679bbf0d7d84",
+                "disposition": "delete-empty-draft",
+                "empty_draft_id": 485894445,
+                "failed_package_run_ids": [
+                    49986252779,
+                    50107150809,
+                    50193316019,
+                    50897602301,
+                ],
+                "windows_server_conclusion": "success",
+                "server_image_conclusion": "success",
+                "retirement_guard": {
+                    "package_run_inventory": "exact-tag-and-lineage",
+                    "run_attempts": {
+                        "49986252779": 1,
+                        "50107150809": 1,
+                        "50193316019": 1,
+                        "50897602301": 1,
+                    },
+                },
+            },
         },
         "unexpected failed-release policy",
     )
