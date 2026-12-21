@@ -1,3 +1,4 @@
+import hashlib
 import importlib.util
 from pathlib import Path
 import tempfile
@@ -203,15 +204,72 @@ class IntegrityTests(unittest.TestCase):
                 network.assert_not_called()
                 self.assertFalse((root / 'output').exists())
 
-    def test_wrong_download_never_enters_cache(self):
-        import io
+    def fetch_fixture(self, responses, body=b'good', fallbacks=()):
+        """Download one fixture whose origin and fallbacks answer from responses."""
+        sha = hashlib.sha256(body).hexdigest()
+        requested = []
+
+        def urlopen(url, timeout):
+            self.assertEqual(timeout, prepare.DOWNLOAD_STALL_SECONDS)
+            requested.append(url)
+            response = responses.pop(0)
+            if isinstance(response, Exception):
+                raise response
+            return io.BytesIO(response)
+
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            sha = '0' * 64
-            with patch.object(prepare.urllib.request, 'urlopen', return_value=io.BytesIO(b'wrong')):
-                with self.assertRaisesRegex(ValueError, 'SHA256 mismatch'):
-                    prepare.download({'name': 'fixture', 'sha256': sha, 'url': 'https://example.invalid'}, root / 'output', root)
-            self.assertEqual(list(root.iterdir()), [])
+            cache = root / 'cache'
+            cache.mkdir()
+            errors = io.StringIO()
+            with patch.object(prepare.urllib.request, 'urlopen', side_effect=urlopen), \
+                    patch.object(prepare.time, 'sleep') as sleep, \
+                    patch.object(prepare, 'FALLBACK_URLS', {sha: fallbacks}), \
+                    contextlib.redirect_stderr(errors):
+                try:
+                    prepare.download({'name': 'fixture', 'sha256': sha, 'url': 'https://origin.invalid'},
+                                     root / 'output', cache)
+                    self.assertEqual((root / 'output').read_bytes(), body)
+                    self.assertEqual([path.name for path in cache.iterdir()], [sha])
+                except ValueError:
+                    self.assertFalse((root / 'output').exists())
+                    self.assertEqual(list(cache.iterdir()), [])
+                    raise
+        return requested, sleep.call_count, errors.getvalue()
+
+    def test_wrong_download_never_enters_cache(self):
+        with self.assertRaisesRegex(ValueError, 'SHA256 mismatch'):
+            self.fetch_fixture([b'wrong'] * prepare.DOWNLOAD_ROUNDS)
+
+    def test_transient_download_failures_are_retried_and_named(self):
+        for failure in (TimeoutError('timed out'), prepare.http.client.IncompleteRead(b''), b'truncated'):
+            with self.subTest(failure=failure):
+                requested, sleeps, errors = self.fetch_fixture([failure, b'good'])
+                self.assertEqual(requested, ['https://origin.invalid'] * 2)
+                self.assertEqual(sleeps, 1)
+                self.assertIn('fixture: attempt 1/3 from https://origin.invalid failed', errors)
+
+    def test_stalled_origin_uses_the_fallback_before_waiting(self):
+        requested, sleeps, _ = self.fetch_fixture(
+            [TimeoutError('timed out'), b'good'], fallbacks=('https://fallback.invalid',))
+        self.assertEqual(requested, ['https://origin.invalid', 'https://fallback.invalid'])
+        self.assertEqual(sleeps, 0)
+
+    def test_persistent_download_failure_is_bounded(self):
+        with self.assertRaisesRegex(ValueError, 'could not download fixture: timed out'):
+            self.fetch_fixture([TimeoutError('timed out')] * prepare.DOWNLOAD_ROUNDS)
+
+    def test_slow_trickle_exceeds_the_transfer_deadline(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.object(prepare.urllib.request, 'urlopen', return_value=io.BytesIO(b'slow')), \
+                    patch.object(prepare.time, 'monotonic', side_effect=[0, prepare.DOWNLOAD_TOTAL_SECONDS + 1]):
+                with self.assertRaisesRegex(TimeoutError, 'transfer exceeded'):
+                    prepare.fetch('https://origin.invalid', Path(directory) / 'output')
+
+    def test_fallbacks_cover_only_locked_inputs(self):
+        lock = json.loads(Path(__file__).with_name('packaging.lock.json').read_text())
+        locked = {entry['sha256'] for key in ('sources', 'runtime_sources') for entry in lock[key]}
+        self.assertLessEqual(set(prepare.FALLBACK_URLS), locked)
 
 
 if __name__ == '__main__':

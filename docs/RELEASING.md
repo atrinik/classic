@@ -701,6 +701,11 @@ on hosts without the SDK. This platform inspector can be an older LLVM version
 linker and binary utilities used to build application and dependency binaries.
 Both inspector output formats retain the same ELF compatibility and safety
 guards. Candidate `PATH` and `READELF` cannot select the host inspector.
+`tools/ci/appimage/prepare.py` tries each locked download up to three times. For
+the curl, musl and zlib sources it also tries a byte-identical fallback host,
+listed beside the retry limits in that script. The locked SHA-256 authenticates
+the bytes from every host. When preparation fails, the job log names each input
+and URL that failed.
 The trusted caller supplies `tools/ci/appimage/prepare.py` with required
 `--compiler-image ghcr.io/atrinik/classic-build:VERSION@sha256:DIGEST`, its Dockerfile
 and `smoke.sh`. The exact candidate checkout and staged inputs are read-only
