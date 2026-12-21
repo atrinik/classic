@@ -1276,6 +1276,41 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertGreaterEqual(candidate.count("provenance: mode=max"), 1)
         self.assertGreaterEqual(candidate.count("sbom: true"), 1)
 
+    @staticmethod
+    def runner_component(runner: str, component: str) -> str:
+        block = runner[runner.index(f"\n  {component})\n") :]
+        return block[: block.index("\n    ;;")]
+
+    def test_server_validation_matrix_covers_every_variant(self) -> None:
+        workflow = self.text("check.yml")
+        server = workflow[
+            workflow.index("  server:\n    name: Server validation") : workflow.index(
+                "  client:\n    name: Client validation"
+            )
+        ]
+        self.assertIn("      fail-fast: false\n", server)
+        self.assertIn("        variant: [coverage, release, sanitizers]\n", server)
+        # A variant that may fail quietly would hide from the job result.
+        self.assertNotIn("continue-on-error", server[: server.index("    steps:")])
+        self.assertIn(
+            "tools/ci/run_linux_check.sh 'server-${{ matrix.variant }}' /workspace",
+            server,
+        )
+        self.assertIn("name: linux-server-${{ matrix.variant }}-ccache-", server)
+        self.assertIn("path: build/ci-evidence/ccache-server-${{ matrix.variant }}.tsv", server)
+        for name in (
+            "Cover local admin socket with root and unauthorized peers",
+            "Upload coverage",
+        ):
+            self.assertIn(
+                f"      - name: {name}\n        if: matrix.variant == 'coverage'\n",
+                server,
+            )
+        self.assertEqual(server.count("if: matrix.variant"), 2)
+        aggregate = workflow[workflow.index("  classic-validation:") :]
+        self.assertIn("      - server\n", aggregate)
+        self.assertIn("--server-result '${{ needs.server.result }}'", aggregate)
+
     def test_server_validation_exercises_release_ndebug(self) -> None:
         runner = (ROOT / "tools" / "ci" / "run_linux_check.sh").read_text(
             encoding="utf-8"
@@ -1285,19 +1320,42 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertIn("--build-dir build/llvm-coverage", runner)
         self.assertNotIn("coverage_preset=linux-coverage", runner)
         self.assertNotIn("ATRINIK_LLVM_TOOLCHAIN", runner)
-        server = runner[runner.index("  server)") : runner.index("  client)")]
-        coverage = server.index("cmake --preset llvm-coverage")
-        release = server.index("cmake --preset linux-release")
-        sanitizers = server.index("cmake --preset linux-sanitizers")
-        self.assertLess(coverage, release)
-        self.assertLess(release, sanitizers)
-        self.assertIn('cmake --build "${release_directory}" --parallel', server)
-        self.assertIn("ctest --preset llvm-coverage --parallel 4 -LE performance", server)
-        for directory in ("release_directory", "sanitizer_directory"):
-            self.assertIn(
-                f'ctest --test-dir "${{{directory}}}" --output-on-failure --parallel 4 -LE performance',
-                server,
-            )
+        variants = {
+            variant: self.runner_component(runner, f"server-{variant}")
+            for variant in ("coverage", "release", "sanitizers")
+        }
+        # Each variant configures, builds and tests exactly its own preset.
+        for variant, preset, build, test in (
+            ("coverage", "llvm-coverage",
+             "cmake --build --preset llvm-coverage --parallel",
+             "ctest --preset llvm-coverage --parallel 4 -LE performance"),
+            ("release", "linux-release",
+             'cmake --build "${release_directory}" --parallel',
+             'ctest --test-dir "${release_directory}" --output-on-failure --parallel 4 -LE performance'),
+            ("sanitizers", "linux-sanitizers",
+             'cmake --build "${sanitizer_directory}" --parallel',
+             'ctest --test-dir "${sanitizer_directory}" --output-on-failure --parallel 4 -LE performance'),
+        ):
+            with self.subTest(variant=variant):
+                server = variants[variant]
+                self.assertEqual(
+                    re.findall(r"cmake --preset (\S+)", server), [preset]
+                )
+                self.assertLess(server.index(f"cmake --preset {preset}"),
+                                server.index(build))
+                self.assertLess(server.index(build), server.index(test))
+                self.assertEqual(server.count("ctest "), 1)
+                self.assertIn("python3 tools/dependencies.py verify", server)
+        self.assertIn("export_coverage server", variants["coverage"])
+        self.assertIn(
+            "env ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1",
+            variants["sanitizers"],
+        )
+        tool_tests = "python3 -m unittest discover -s tools/tests -p 'test_*.py'"
+        self.assertEqual(
+            [name for name, block in variants.items() if tool_tests in block],
+            ["release"],
+        )
 
         presets = json.loads((ROOT / "server/CMakePresets.json").read_text())
         self.assertEqual(
@@ -1331,7 +1389,7 @@ class WorkflowContractTests(unittest.TestCase):
         runner = (ROOT / "tools" / "ci" / "run_linux_check.sh").read_text(
             encoding="utf-8"
         )
-        core = runner[runner.index("  core)") : runner.index("  server)")]
+        core = self.runner_component(runner, "core")
         self.assertIn("cmake --preset linux-sanitizers", core)
         self.assertIn('cmake --build "${sanitizer_directory}" --parallel', core)
         self.assertIn('ctest --test-dir "${sanitizer_directory}" --output-on-failure', core)
@@ -1349,9 +1407,11 @@ class WorkflowContractTests(unittest.TestCase):
         runner = (ROOT / "tools" / "ci" / "run_linux_check.sh").read_text(
             encoding="utf-8"
         )
-        server = runner[runner.index("  server)") : runner.index("  client)")]
-        client_start = runner.index("  client)")
-        client = runner[client_start : runner.index("  client-benchmark)", client_start)]
+        server = "".join(
+            self.runner_component(runner, f"server-{variant}")
+            for variant in ("coverage", "release", "sanitizers")
+        )
+        client = self.runner_component(runner, "client")
         for name, component in (("server", server), ("client", client)):
             with self.subTest(component=name):
                 coverage = component.index("cmake --preset llvm-coverage")
@@ -1419,13 +1479,17 @@ class WorkflowContractTests(unittest.TestCase):
             binaries = fixture / "bin"
             binaries.mkdir()
             (binaries / "ctest").symlink_to(ctest)
-            for component, module in (("core", "libatrinik"), ("server", "server"), ("client", "client")):
-                block = runner[runner.index(f"  {component})"):]
-                block = block[:block.index("\n    ;;")]
+            for component, module, count in (
+                ("core", "libatrinik", 1),
+                ("server-release", "server", 1),
+                ("server-sanitizers", "server", 1),
+                ("client", "client", 2),
+            ):
+                block = self.runner_component(runner, component)
                 commands = [line.strip() for line in block.splitlines()
                             if 'ctest --test-dir "${release_directory}"' in line
                             or 'ctest --test-dir "${sanitizer_directory}"' in line]
-                self.assertEqual(len(commands), 1 if component == "core" else 2)
+                self.assertEqual(len(commands), count)
                 source = fixture / component
                 source.mkdir()
                 (source / "CMakePresets.json").write_text((ROOT / module / "CMakePresets.json").read_text())
@@ -2364,7 +2428,7 @@ class WorkflowContractTests(unittest.TestCase):
             encoding="utf-8"
         )
         self.assertIn("bundle-verify", runner)
-        self.assertEqual(runner.count("--offline"), 6)
+        self.assertEqual(runner.count("--offline"), 8)
         benchmark = (ROOT / "tools/ci/server_benchmark.py").read_text()
         self.assertEqual(benchmark.count('"--offline"'), 2)
         self.assertIn('"bundle-verify"', benchmark)
@@ -2713,7 +2777,15 @@ class WorkflowContractTests(unittest.TestCase):
                 if uploads_coverage:
                     self.assertIn("id-token: write", job)
                 self.assertIn("persist-credentials: false", job)
-                self.assertIn(f"--component {component}", job)
+                if component == "server":
+                    # Each configuration owns a separate cache and key.
+                    self.assertIn("--component 'server-${{ matrix.variant }}' ", job)
+                    self.assertEqual(
+                        job.count("classic-ccache/"),
+                        job.count("classic-ccache/server-${{ matrix.variant }}"),
+                    )
+                else:
+                    self.assertIn(f"--component {component} ", job)
                 self.assertIn(f"classic-ccache/{component}", job)
                 self.assertEqual(
                     job.count("--material tools/ci/run_linux_check.sh"), 1

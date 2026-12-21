@@ -267,7 +267,7 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           python3 tools/ci/linux_cache_key.py \
-            --component server \
+            --component server-benchmark \
             --event pull_request \
             --ref "${GITHUB_REF}" \
             --pr-number "${PR_NUMBER}" \
