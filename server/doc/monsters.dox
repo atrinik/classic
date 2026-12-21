@@ -24,6 +24,10 @@ This is determined by their @ref ::_level_color "color level", which is
 determined by the difference of levels between the monster and the
 player.
 
+Each kill is capped to a fraction of the player's current skill level.
+The cap rises by 25% for every level the monster is above the skill, up to
+double, so harder monsters stay worth more; see calc_skill_exp().
+
 @section sec_monsters_enemy_detection Enemy detection
 
 The monster code uses some functions to find enemy creatures, including:
