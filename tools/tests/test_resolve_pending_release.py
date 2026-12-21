@@ -1347,6 +1347,38 @@ class ExactRetirementGuardTests(unittest.TestCase):
         self.assertTrue(any("/packages/" in path for path in self.requests))
         self.assertTrue(self.requests[-1].endswith("git/ref/heads/main"))
 
+    def test_multiple_run_policy_binds_every_failed_run(self):
+        tag = "v5.135.0"
+        disposition = self.policy[tag]
+        run_ids = disposition["failed_package_run_ids"]
+        self.assertEqual(len(run_ids), 4)
+        runs = {run_id: self.run | {
+            "id": run_id, "head_sha": disposition["commit"], "head_branch": tag,
+            "created_at": f"2026-12-{17 + index}T05:45:35Z"}
+            for index, run_id in enumerate(run_ids)}
+        self.jobs[1]["conclusion"] = "success"
+
+        def request(path):
+            if "/actions/workflows/" in path:
+                return {"total_count": len(runs), "workflow_runs": list(runs.values())}
+            if "/actions/runs/" in path and not path.partition("?")[0].endswith(("/jobs", "/artifacts")):
+                return runs[int(path.rsplit("/", 1)[1])]
+            return self.request(path)
+
+        def guard():
+            with patch.object(resolve_pending_release, "is_ancestor", return_value=True):
+                resolve_pending_release.validate_retirement_guard(
+                    "atrinik/classic", tag, self.current, disposition, request)
+
+        guard()
+        runs[run_ids[-1]]["run_attempt"] = 2
+        with self.assertRaisesRegex(resolve_pending_release.PendingReleaseError, "source/attempt"):
+            guard()
+        runs[run_ids[-1]]["run_attempt"] = 1
+        runs[1] = runs[run_ids[-1]] | {"id": 1}
+        with self.assertRaisesRegex(resolve_pending_release.PendingReleaseError, "additional or changed"):
+            guard()
+
     def test_incident_rejects_changed_draft_source_assets_and_multiple_drafts(self):
         cases = (([draft(id=self.release_id + 1, tag_name=self.tag)], self.commit),
                  ([draft(id=self.release_id, tag_name=self.tag, assets=[{"name": "partial.deb"}])], self.commit),
