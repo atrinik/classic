@@ -8,25 +8,58 @@ generation rules.
 @section sec_syntax Treasures file syntax
 
 @subsection subsec_magic_fix magic_fix:
-If we want to give an item in a treasure list always a fixed bonus
-magic_fix should be used. This also includes negative value (item will
-then be set to cursed automatically).
+Gives the item this exact magic bonus. No roll is made, and neither
+@ref subsec_magic nor difficulty limits it. A negative value also curses
+the item.
 
 @subsection subsec_magic magic:
-If magic_fix is 0 and magic_chance gives a magic item, magic value is
-used to generate a magic item.
+Upper limit for a random magic bonus. It is used only if magic_fix is 0
+and the archetype has no magic of its own. The default, 0, means the item
+never gets a random bonus.
 
-Formula is:
-<pre>(RANDOM() % abs(magic)) + 1</pre>
+The bonus is generated in this order:
 
-A magic value of 1 will always generate +1 items, a magic value of 2
-items with +1 or +2 and so on. Negative values are possible too.
+-# The difficulty is looked up in the server's magic table, and one roll
+   picks a bonus from +0 to +4. Higher difficulties make bigger bonuses
+   more likely. This table alone decides how often an item is magical.
+-# A second roll makes the bonus negative with a chance of 1 in 20.
+-# A bonus above the magic value is lowered to it. A negative magic value
+   therefore always gives a negative bonus.
+-# When only good items may be generated (new players' equipment), a
+   negative bonus is dropped and the item stays plain.
+
+A negative bonus also curses the item. When the treasure is generated
+into an object of type 0, as for a single generated item, the magic value
+is halved first, rounding towards zero.
+
+Conversion to an artifact is tried afterwards and rolled separately, so a
+random bonus does not change the chance of getting an artifact. Food,
+potions, scrolls and spell books skip all of the above, including
+magic_fix, and are set up by their own item type.
+
+For wealth, magic is the base value of the money instead; see
+@ref subsec_wealth.
 
 @subsection subsec_magic_chance magic_chance:
-This value can be between 0 to 100. If there is no magic_chance value,
-chance for magic item is server internal default drop value.
+Deprecated and ignored. The server does not use this value to generate
+treasure, so it has no unit, range or default, and leaving it out is the
+same as setting it to any number.
 
-100 means a 100% chance to generate a magic item.
+It is still accepted so that existing treasure lists keep loading: any
+whole number is read and thrown away, however large, and anything else is
+an error that stops the server from loading the file, as for the other
+numeric attributes. Do not add it to new entries. It can be removed from
+existing ones without changing any loot.
+
+The content release that was current when this was written (v1.40.0) sets
+it on 16 entries, all of which also set magic and none magic_fix. Every
+one of them can simply be dropped:
+
+- random_arrows, random_bolts and random_sstones: 25, 20, 15 and 10
+- random_weapons_throw: 20 on each of the four entries
+
+A future chance to find magic items must use a new attribute. Giving
+these values a meaning again would change existing loot.
 
 @subsection subsec_difficulty difficulty:
 For spliting treasure lists, difficulty sets a difficulty level. A map

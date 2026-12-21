@@ -127,12 +127,9 @@ typedef struct treasure {
     /** Treasure affinity. */
     treasure_affinity_t *affinity;
 
-    /** Value from 0 - 1000. Chance of item is magic. */
-    int magic_chance;
-
     /**
-     * If this value is not 0, use this as fixed magic value.
-     * if it 0, look at magic to generate perhaps a random magic value
+     * If not 0, the fixed magic bonus of the item; a negative bonus also
+     * curses it. If 0, treasure::magic decides whether a bonus is rolled.
      */
     int magic_fix;
 
@@ -148,7 +145,10 @@ typedef struct treasure {
      */
     int artifact_chance;
 
-    /** Max magic bonus to item */
+    /**
+     * Upper limit for a random magic bonus. 0 means the item never gets a
+     * random bonus. For wealth, the base value of the money instead.
+     */
     int magic;
 
     /**
@@ -216,6 +216,8 @@ extern void
 treasure_generate(treasure_list_t *treasure_list, object *op, int difficulty, int flags);
 
 extern void free_all_treasures(void);
+
+extern int treasure_roll_magic(int difficulty, int max_magic, int fixed_magic, int flags);
 
 extern int get_environment_level(object *op);
 
