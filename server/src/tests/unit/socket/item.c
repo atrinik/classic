@@ -799,7 +799,8 @@ START_TEST(test_player_status_native_consumable_producers) {
     ck_assert(strncmp(key, "food:", strlen("food:")) == 0);
     (void)packet_reader_read_uint16(&reader);
     ck_assert(packet_reader_read_string(&reader, VS(name)));
-    ck_assert_str_eq(name, "cursed red apple");
+    /* Eating magical food identifies it, so its title shows. */
+    ck_assert_str_eq(name, "cursed red apple of might");
     ck_assert(packet_reader_read_string(&reader, VS(tooltip)));
     ck_assert_ptr_nonnull(strstr(tooltip, "Str -4"));
     ck_assert_int_gt(packet_reader_read_int32(&reader), 0);

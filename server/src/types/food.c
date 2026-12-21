@@ -893,7 +893,8 @@ static int process_treasure_func(object *op,
     /* Only magical food gets a level: plain food keeps stacking. The level
      * is up to 20 below or 15 above the difficulty, as for potions. */
     if (special) {
-        op->level = MIN(MAX(difficulty - 20 + rndm(0, 35), 1), MAXLEVEL);
+        int level = difficulty - 20 + rndm(0, 35);
+        op->level = MIN(MAX(level, 1), MAXLEVEL);
     }
 
     return OBJECT_METHOD_OK;
