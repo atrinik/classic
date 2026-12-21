@@ -29,6 +29,7 @@
 #include <check.h>
 #include <checkstd.h>
 #include <check_utils.h>
+#include <exp.h>
 #include <arch.h>
 #include <metrics.h>
 #include <monster_data.h>
@@ -871,6 +872,33 @@ START_TEST(test_kill_experience_follows_damage_skill_participation) {
 }
 END_TEST
 
+START_TEST(test_kill_experience_rises_with_monster_level) {
+    mapstruct *map;
+    object *pl;
+    /* Skill level 5 spans 16000 experience, so one kill gives at most 4000. */
+    static const struct {
+        int level;
+        int64_t exp;
+    } cases[] = {{4, 224}, {5, 550}, {6, 1400}, {7, 3000}, {8, 4000}, {9, 4000}, {50, 4000}};
+
+    check_setup_env_pl(&map, &pl);
+    ck_assert_int_eq(exp_gain_limit(5), 4000);
+    object *monster = arch_get("goblin");
+    monster->stats.exp = 100;
+    for (size_t i = 0; i < arraysize(cases); i++) {
+        monster->level = cases[i].level;
+        ck_assert_int_eq(calc_skill_exp(pl, monster, 5), cases[i].exp);
+    }
+
+    /* Books, traps and other non-monsters keep the smaller cap. */
+    monster->type = BOOK;
+    monster->level = 9;
+    ck_assert_int_eq(calc_skill_exp(pl, monster, 5), 560);
+    monster->type = MONSTER;
+    object_destroy(monster);
+}
+END_TEST
+
 START_TEST(test_monster_kill_metrics_separate_named_variants) {
     mapstruct *map;
     object *pl;
@@ -1134,6 +1162,7 @@ static Suite *suite(void) {
     tcase_add_test(tc_core, test_attack_roll_adjust_describes_positional_bonuses);
     tcase_add_test(tc_core, test_attack_roll_adjust_describes_moved_target_penalty);
     tcase_add_test(tc_core, test_kill_experience_follows_damage_skill_participation);
+    tcase_add_test(tc_core, test_kill_experience_rises_with_monster_level);
     tcase_add_test(tc_core, test_monster_kill_metrics_separate_named_variants);
     tcase_add_test(tc_core, test_zero_experience_kill_drops_loot);
     tcase_add_test(tc_core, test_monster_kill_drops_loot);

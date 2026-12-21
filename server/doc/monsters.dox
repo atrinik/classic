@@ -24,6 +24,9 @@ This is determined by their @ref ::_level_color "color level", which is
 determined by the difference of levels between the monster and the
 player.
 
+For each skill used, a single kill can give at most a quarter of the
+experience that the skill's current level spans; see exp_gain_limit().
+
 @section sec_monsters_enemy_detection Enemy detection
 
 The monster code uses some functions to find enemy creatures, including:

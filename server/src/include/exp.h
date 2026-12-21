@@ -1,7 +1,7 @@
 /*************************************************************************
  *           Atrinik, a Multiplayer Online Role Playing Game             *
  *                                                                       *
- *   Copyright (C) 2009-2014 Zoey Rose and Atrinik Development Team      *
+ *   Copyright (C) 2009-2026 Zoey Rose and Atrinik Development Team      *
  *                                                                       *
  * Fork from Crossfire (Multiplayer game for X-windows).                 *
  *                                                                       *
@@ -61,6 +61,7 @@ extern level_color_t level_color[201];
 
 uint64_t level_exp(int level, double expmul);
 int64_t skill_exp_to_character_exp(const object *skill, int skill_nr);
+int64_t exp_gain_limit(int level);
 int64_t add_exp(object *op, int64_t exp_gain, int skill_nr, int exact);
 int exp_lvl_adj(object *who, object *op);
 float calc_level_difference(int who_lvl, int op_lvl);
