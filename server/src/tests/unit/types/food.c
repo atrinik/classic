@@ -501,6 +501,136 @@ START_TEST(test_untitled_food_is_keyed_by_archetype) {
 }
 END_TEST
 
+START_TEST(test_paralysis_and_drain_afflict_the_eater) {
+    mapstruct *map;
+    object *pl;
+
+    check_setup_env_pl(&map, &pl);
+
+    object *food = give_food(pl, "food_generic", "of testing");
+    food->attack[ATNR_PARALYZE] = 10;
+    food->attack[ATNR_DRAIN] = 25;
+    food = insert_food(pl, food);
+
+    ck_assert_int_eq(object_apply(food, pl, 0), OBJECT_METHOD_OK);
+    ck_assert(QUERY_FLAG(pl, FLAG_PARALYZED));
+    ck_assert_ptr_nonnull(find_condition(pl, "depletion"));
+}
+END_TEST
+
+START_TEST(test_combat_and_sight_buffs) {
+    mapstruct *map;
+    object *pl;
+
+    check_setup_env_pl(&map, &pl);
+
+    object *food = give_food(pl, "food_generic", "of testing");
+    food->stats.wc = 2;
+    food->stats.dam = 1;
+    food->stats.ac = 3;
+    food->magic = 1;
+    SET_FLAG(food, FLAG_SEE_INVISIBLE);
+    food = insert_food(pl, food);
+
+    ck_assert_int_eq(object_apply(food, pl, 0), OBJECT_METHOD_OK);
+
+    object *effect = find_effect(pl, "of testing");
+    ck_assert_ptr_nonnull(effect);
+    ck_assert_int_eq(effect->stats.wc, 3);
+    ck_assert_int_eq(effect->stats.dam, 2);
+    ck_assert_int_eq(effect->stats.ac, 4);
+    ck_assert(QUERY_FLAG(effect, FLAG_SEE_INVISIBLE));
+    ck_assert(QUERY_FLAG(pl, FLAG_SEE_INVISIBLE));
+}
+END_TEST
+
+START_TEST(test_cursed_food_grants_no_sight) {
+    mapstruct *map;
+    object *pl;
+
+    check_setup_env_pl(&map, &pl);
+
+    object *food = give_food(pl, "food_generic", "of testing");
+    food->stats.wc = 2;
+    SET_FLAG(food, FLAG_SEE_INVISIBLE);
+    SET_FLAG(food, FLAG_CURSED);
+    food = insert_food(pl, food);
+
+    ck_assert_int_eq(object_apply(food, pl, 0), OBJECT_METHOD_OK);
+
+    object *effect = find_effect(pl, "of testing");
+    ck_assert_ptr_nonnull(effect);
+    ck_assert_int_eq(effect->stats.wc, -4);
+    ck_assert(!QUERY_FLAG(effect, FLAG_SEE_INVISIBLE));
+}
+END_TEST
+
+START_TEST(test_food_restores_and_rotten_food_drains) {
+    mapstruct *map;
+    object *pl;
+
+    check_setup_env_pl(&map, &pl);
+
+    pl->stats.hp = 1;
+    pl->stats.sp = 0;
+    object *good = give_food(pl, "food_generic", "of testing");
+    good->stats.hp = 2;
+    good->stats.sp = 2;
+    good = insert_food(pl, good);
+    ck_assert_int_eq(object_apply(good, pl, 0), OBJECT_METHOD_OK);
+    ck_assert_int_ge(pl->stats.hp, MIN(3, pl->stats.maxhp));
+    ck_assert_int_eq(pl->stats.sp, MIN(2, pl->stats.maxsp));
+
+    pl->stats.hp = pl->stats.maxhp;
+    pl->stats.sp = pl->stats.maxsp;
+    object *rotten = give_food(pl, "food_generic", "of poison");
+    rotten->stats.hp = 1;
+    rotten->stats.sp = 1;
+    SET_FLAG(rotten, FLAG_CURSED);
+    rotten = insert_food(pl, rotten);
+    ck_assert_int_eq(object_apply(rotten, pl, 0), OBJECT_METHOD_OK);
+    ck_assert_int_eq(pl->stats.hp, pl->stats.maxhp - 2);
+    ck_assert_int_eq(pl->stats.sp, MAX(0, pl->stats.maxsp - 2));
+}
+END_TEST
+
+START_TEST(test_purifying_drink_cures_poison) {
+    mapstruct *map;
+    object *pl;
+
+    check_setup_env_pl(&map, &pl);
+
+    object *hitter = arch_get("kobold");
+    attack_perform_poison(pl, hitter, 2);
+    ck_assert_ptr_nonnull(find_condition(pl, "poisoning"));
+
+    object *water = give_food(pl, "drink_generic", "of purity");
+    water->protection[ATNR_POISON] = 25;
+    water = insert_food(pl, water);
+
+    ck_assert_int_eq(object_apply(water, pl, 0), OBJECT_METHOD_OK);
+    ck_assert_ptr_null(find_condition(pl, "poisoning"));
+    object_destroy(hitter);
+}
+END_TEST
+
+START_TEST(test_cursed_drinks_only_confuse) {
+    for (int i = 0; i < 2000; i++) {
+        object *drink = arch_get("drink_generic");
+        object *ret = NULL;
+        object_process_treasure(drink, &ret, MAXLEVEL, NULL, 0);
+
+        for (int atnr = 0; atnr < NROFATTACKS; atnr++) {
+            if (atnr != ATNR_CONFUSION) {
+                ck_assert_int_eq(drink->attack[atnr], 0);
+            }
+        }
+
+        object_destroy(drink);
+    }
+}
+END_TEST
+
 static Suite *suite(void) {
     Suite *s = suite_create("food");
     TCase *tc_core = tcase_create("Core");
@@ -528,6 +658,12 @@ static Suite *suite(void) {
     tcase_add_test(tc_core, test_good_food_does_not_wash_away_curse);
     tcase_add_test(tc_core, test_stronger_earlier_meal_is_kept);
     tcase_add_test(tc_core, test_untitled_food_is_keyed_by_archetype);
+    tcase_add_test(tc_core, test_paralysis_and_drain_afflict_the_eater);
+    tcase_add_test(tc_core, test_combat_and_sight_buffs);
+    tcase_add_test(tc_core, test_cursed_food_grants_no_sight);
+    tcase_add_test(tc_core, test_food_restores_and_rotten_food_drains);
+    tcase_add_test(tc_core, test_purifying_drink_cures_poison);
+    tcase_add_test(tc_core, test_cursed_drinks_only_confuse);
 
     return s;
 }
