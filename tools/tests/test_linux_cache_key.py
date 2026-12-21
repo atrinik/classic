@@ -55,7 +55,7 @@ class LinuxCacheKeyTests(unittest.TestCase):
             for material in materials:
                 material.write_text("flags=-O2\n", encoding="utf-8")
             arguments = {
-                "component": "server",
+                "component": "server-coverage",
                 "event": "pull_request",
                 "ref": "refs/pull/85/merge",
                 "pr_number": "85",
@@ -72,6 +72,8 @@ class LinuxCacheKeyTests(unittest.TestCase):
                 {"compiler": "gcc-15.2.1"},
                 {"epoch": "2"},
                 {"component": "client"},
+                {"component": "server-release"},
+                {"component": "server-sanitizers"},
             )
             for change in variants:
                 with self.subTest(change=change):

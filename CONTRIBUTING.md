@@ -126,7 +126,9 @@ profiles and LCOV, with atomic counters and isolated binary/process filenames.
 
 Linux Check compiles protocol/libatrinik, server, and client inside the exact
 digest-pinned `ghcr.io/atrinik/classic-build` image declared in
-`.github/workflows/check.yml`. Each job restores only its own ccache directory,
+`.github/workflows/check.yml`. Server coverage, Release and sanitizer validation
+run as separate `Server validation` matrix jobs; `Classic validation` requires
+all three. Each job restores only its own ccache directory,
 uses explicit C and C++ CMake launchers, and normalizes workspace paths through
 `CCACHE_BASEDIR`. Native consumers select the exact LLVM toolchain explicitly;
 native coverage uses LLVM profile instrumentation and LCOV reports. Python

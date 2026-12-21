@@ -13,7 +13,8 @@ jobs=$(nproc)
 validation_exit=0
 
 case "${component}" in
-  client | client-benchmark | core | integrated | server | server-benchmark) ;;
+  client | client-benchmark | core | integrated | server-benchmark | \
+    server-coverage | server-release | server-sanitizers) ;;
   *)
     echo "unsupported Linux Check component: ${component}" >&2
     exit 2
@@ -93,7 +94,7 @@ if [[ ${component} != core ]]; then
     --source-lock "${source_root}/server/cmake/immutable_sources.lock.json" \
     --bundle "${dependency_bundle}"
 fi
-if [[ ${component} == server || ${component} == server-benchmark || ${component} == integrated ]]; then
+if [[ ${component} == server-* || ${component} == integrated ]]; then
   pcpnatpmp_source=$(python3 "${source_root}/server/tools/dependencies.py" source \
     --source-lock "${source_root}/server/cmake/immutable_sources.lock.json" \
     --source-name libpcpnatpmp \
@@ -140,9 +141,10 @@ case "${component}" in
     "${consumer_directory}/libatrinik-consumer"
     popd >/dev/null
     ;;
-  server)
+  # Check runs each server configuration in its own job. The configuration-
+  # independent Python tool tests run once, in the shortest one.
+  server-coverage)
     pushd "${source_root}/server" >/dev/null
-    python3 -m unittest discover -s tools/tests -p 'test_*.py'
     python3 tools/dependencies.py sync \
       --cache "${dependency_downloads}" --refresh --offline
     python3 tools/dependencies.py verify
@@ -153,10 +155,25 @@ case "${component}" in
     prepare_coverage
     ctest --preset llvm-coverage --parallel 4 -LE performance
     export_coverage server
+    popd >/dev/null
+    ;;
+  server-release)
+    pushd "${source_root}/server" >/dev/null
+    python3 -m unittest discover -s tools/tests -p 'test_*.py'
+    python3 tools/dependencies.py sync \
+      --cache "${dependency_downloads}" --refresh --offline
+    python3 tools/dependencies.py verify
     cmake --preset linux-release -B "${release_directory}" \
       "${launcher[@]}" "${sibling_sources[@]}" "${shader_arguments[@]}"
     cmake --build "${release_directory}" --parallel "${jobs}"
     ctest --test-dir "${release_directory}" --output-on-failure --parallel 4 -LE performance
+    popd >/dev/null
+    ;;
+  server-sanitizers)
+    pushd "${source_root}/server" >/dev/null
+    python3 tools/dependencies.py sync \
+      --cache "${dependency_downloads}" --refresh --offline
+    python3 tools/dependencies.py verify
     cmake --preset linux-sanitizers -B "${sanitizer_directory}" \
       "${launcher[@]}" "${sibling_sources[@]}" "${shader_arguments[@]}"
     cmake --build "${sanitizer_directory}" --parallel "${jobs}"
