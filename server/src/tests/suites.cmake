@@ -43,6 +43,7 @@ set(ATRINIK_SERVER_TEST_SUITES
     "server.swap|check_server_swap|src/tests/unit/server/swap.c"
     "server.todclock|check_server_todclock|src/tests/unit/server/todclock.c"
     "server.transport_benchmark|check_server_transport_benchmark|src/tests/unit/server/transport_benchmark.c"
+    "server.treasure|check_server_treasure|src/tests/unit/server/treasure.c"
     "server.shop|check_server_shop|src/tests/unit/server/shop.c"
     "socket.item|check_socket_item|src/tests/unit/socket/item.c"
     "socket.lowlevel|check_socket_lowlevel|src/tests/unit/socket/lowlevel.c"

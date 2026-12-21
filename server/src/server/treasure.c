@@ -295,7 +295,6 @@ static treasure_list_t *treasure_list_create(void) {
 static treasure_t *treasure_create(void) {
     treasure_t *treasure = xcalloc(1, sizeof(*treasure));
 
-    treasure->magic_chance = 3;
     treasure->artifact_chance = TREASURE_ARTIFACT_CHANCE;
     treasure->chance_fix = CHANCE_FIX;
     treasure->chance = 100;
@@ -495,7 +494,8 @@ static treasure_t *treasure_load_one(FILE *fp,
                 goto error;
             }
 
-            treasure->magic_chance = atoi(value);
+            /* Legacy-ignored: accepted so that existing content keeps loading,
+             * but deliberately not stored. See doc/treasures.dox. */
         } else if (strcmp(key, "difficulty") == 0) {
             if (!string_isdigit(value)) {
                 error_str = "difficulty attribute expects a number";
@@ -866,33 +866,27 @@ static void treasure_set_magical_bonus(object *op, int magic) {
 }
 
 /**
- * Sets a random magical bonus in the given object based upon the given
- * difficulty, and the given max possible bonus.
+ * Decides the ordinary magic bonus of a generated item.
  *
- * Item will be cursed if magic is negative.
+ * This is the only place where ordinary treasure generation picks a magic
+ * bonus. A fixed bonus consumes no randomness; otherwise the difficulty table
+ * is rolled once, followed by one roll for a negative bonus.
  *
- * @param op
- * The object.
  * @param difficulty
  * Difficulty we want the item to be.
  * @param max_magic
- * What should be the maximum magic of the item.
+ * What should be the maximum magic of the item. Ignored for a fixed bonus.
  * @param fixed_magic
- * Fixed value of magic for the object.
- * @param chance_magic
- * Chance to get a magic bonus.
+ * Fixed value of magic for the object, 0 to roll one.
  * @param flags
- * Combination of @ref GT_xxx flags.
+ * Combination of @ref GT_xxx flags. With #GT_ONLY_GOOD, a negative bonus
+ * becomes no bonus.
+ * @return
+ * Magic bonus; 0 if the item should be left as it is.
  */
-static void treasure_set_magic(object *op,
-                               int difficulty,
-                               int max_magic,
-                               int fixed_magic,
-                               int chance_magic,
-                               int flags) {
+int treasure_roll_magic(int difficulty, int max_magic, int fixed_magic, int flags) {
     int magic;
 
-    HARD_ASSERT(op != NULL);
     HARD_ASSERT(difficulty > 0);
 
     /* If we have a fixed value, force it */
@@ -906,12 +900,10 @@ static void treasure_set_magic(object *op,
     }
 
     if ((flags & GT_ONLY_GOOD) && magic < 0) {
-        return;
+        return 0;
     }
 
-    if (magic != 0) {
-        treasure_set_magical_bonus(op, magic);
-    }
+    return magic;
 }
 
 /**
@@ -1134,8 +1126,6 @@ static void treasure_set_material(object *op, treasure_attrs_t *attrs) {
  * Maximum magic for the item.
  * @param fixed_magic
  * Fixed magic value.
- * @param chance_magic
- * Chance of magic.
  * @param attrs
  * Treasure attributes to apply.
  */
@@ -1147,7 +1137,6 @@ static void treasure_process_generated(object *op,
                                        treasure_affinity_t *affinity,
                                        int max_magic,
                                        int fixed_magic,
-                                       int chance_magic,
                                        treasure_attrs_t *attrs) {
     HARD_ASSERT(op != NULL);
 
@@ -1171,7 +1160,10 @@ static void treasure_process_generated(object *op,
         }
 
         if ((op->magic == 0 && max_magic != 0) || fixed_magic != 0) {
-            treasure_set_magic(op, difficulty, max_magic, fixed_magic, chance_magic, flags);
+            int magic = treasure_roll_magic(difficulty, max_magic, fixed_magic, flags);
+            if (magic != 0) {
+                treasure_set_magical_bonus(op, magic);
+            }
         }
 
         if (artifact_chance != 0) {
@@ -1298,7 +1290,6 @@ static void treasure_create_all(treasure_t *treasure,
                                            affinity,
                                            treasure->magic,
                                            treasure->magic_fix,
-                                           treasure->magic_chance,
                                            attrs != NULL ? attrs : &treasure->attrs);
             } else {
                 /* We have a wealth object - expand it to real money */
@@ -1511,7 +1502,6 @@ create_one_treasure_again_jmp:
                                    (t->affinity == NULL) ? affinity : t->affinity,
                                    t->magic,
                                    t->magic_fix,
-                                   t->magic_chance,
                                    attrs != NULL ? attrs : &t->attrs);
     } else {
         /* We have a wealth object - expand it to real money */
