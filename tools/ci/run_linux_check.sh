@@ -159,6 +159,7 @@ case "${component}" in
     ;;
   server-release)
     pushd "${source_root}/server" >/dev/null
+    echo "controlled failure for #87" >&2; exit 1
     python3 -m unittest discover -s tools/tests -p 'test_*.py'
     python3 tools/dependencies.py sync \
       --cache "${dependency_downloads}" --refresh --offline
