@@ -30,7 +30,9 @@
  * Hunger is disabled, so food matters for its magic. Magical food and
  * drink put a timed @ref FORCE "force" on the eater, with stat, combat,
  * speed, protection, attack and sight effects. Eating the same kind of
- * food again refreshes that force rather than stacking a second one.
+ * food again refreshes that force rather than stacking a second one,
+ * unless the earlier meal was more strongly enchanted. Good food never
+ * replaces the effect of cursed food of the same kind.
  *
  * Attack values on food mean different things by attack type:
  * - Confusion, blindness, slowness, paralysis and drain afflict the eater
@@ -70,7 +72,7 @@
 /**
  * Chance for generated food to turn into artifacts - 1/x.
  */
-#define FOOD_CHANCE_ARTIFACT 4
+#define FOOD_CHANCE_ARTIFACT 12
 
 /**
  * Chance for generated food to become cursed - 1/x.
@@ -189,7 +191,8 @@ int food_magic_limit(int difficulty) {
  *
  * Higher level food lasts longer, and every point of enchantment adds a
  * quarter to the duration. The reversed effects of cursed or damned food
- * linger twice as long.
+ * linger twice as long. No effect lasts longer than
+ * @ref FOOD_EFFECT_MAX_SECONDS.
  *
  * @param food
  * The food.
@@ -206,7 +209,7 @@ int food_effect_seconds(const object *food) {
         seconds *= 2;
     }
 
-    return seconds;
+    return MIN(seconds, FOOD_EFFECT_MAX_SECONDS);
 }
 
 /**
@@ -243,7 +246,30 @@ static int food_effect_value(const object *food, int value, int step) {
 }
 
 /**
+ * Get the name that identifies a kind of food for its effect.
+ *
+ * @param food
+ * The food.
+ * @return
+ * Its title, else its artifact name, else its archetype name.
+ */
+static const char *food_effect_key(const object *food) {
+    if (food->title != NULL) {
+        return food->title;
+    }
+
+    if (food->artifact != NULL) {
+        return food->artifact;
+    }
+
+    return food->arch != NULL ? food->arch->name : NULL;
+}
+
+/**
  * Find the force left by an earlier meal of the same kind of food.
+ *
+ * The force must also match the food's curse state, so good food never
+ * washes away the effect of cursed food of the same kind.
  *
  * @param who
  * The eater.
@@ -253,13 +279,20 @@ static int food_effect_value(const object *food, int value, int step) {
  * The force, or NULL.
  */
 static object *food_find_effect(object *who, const object *food) {
+    const char *key = food_effect_key(food);
+    int bad = food_is_bad(food) ? 1 : 0;
+
     for (object *tmp = who->inv; tmp != NULL; tmp = tmp->below) {
         if (tmp->type != FORCE || tmp->name == NULL || strcmp(tmp->name, FOOD_EFFECT_NAME) != 0) {
             continue;
         }
 
-        if (tmp->title == food->title ||
-            (tmp->title != NULL && food->title != NULL && strcmp(tmp->title, food->title) == 0)) {
+        if (tmp->last_heal != bad) {
+            continue;
+        }
+
+        if (tmp->title == key ||
+            (tmp->title != NULL && key != NULL && strcmp(tmp->title, key) == 0)) {
             return tmp;
         }
     }
@@ -348,28 +381,51 @@ static void food_create_force(object *who, object *food) {
         return;
     }
 
-    FREE_AND_COPY_HASH(force->name, FOOD_EFFECT_NAME);
-    if (food->title != NULL) {
-        FREE_AND_COPY_HASH(force->title, food->title);
+    int seconds = food_effect_seconds(food);
+
+    /* A stronger earlier meal of the same kind keeps its effect, and only
+     * lasts longer if this meal would have. */
+    object *old = food_find_effect(who, food);
+    if (old != NULL && ABS(old->last_eat) > ABS(food->magic)) {
+        object_destroy(force);
+        if (old->stats.food < seconds) {
+            old->stats.food = seconds;
+            esrv_update_item(UPD_EXTRA, old);
+        }
+
+        draw_info(COLOR_WHITE, who, "The effect of your earlier, stronger meal lingers.");
+        return;
     }
+
+    FREE_AND_COPY_HASH(force->name, FOOD_EFFECT_NAME);
+    const char *key = food_effect_key(food);
+    if (key != NULL) {
+        FREE_AND_COPY_HASH(force->title, key);
+    }
+
+    /* Remember the enchantment and curse state, to compare and match
+     * later meals of the same kind. */
+    force->last_eat = food->magic;
+    force->last_heal = food_is_bad(food) ? 1 : 0;
 
     /* Tick once a second, counting down the effect's duration. */
     force->speed = 1.0 / MAX_TICKS;
     force->speed_left = -1.0;
-    force->stats.food = food_effect_seconds(food);
+    force->stats.food = seconds;
 
-    object *old = food_find_effect(who, food);
+    SET_FLAG(force, FLAG_APPLIED);
+    SET_FLAG(force, FLAG_IS_USED_UP);
+    if (!player_status_set_from_source(force, food, "food")) {
+        log_error("Failed to publish food status for %s", object_get_str(food));
+        object_destroy(force);
+        return;
+    }
+
     if (old != NULL) {
         object_remove(old, 0);
         object_destroy(old);
         draw_info(COLOR_WHITE, who, "The effect of your earlier meal is renewed.");
     }
-
-    SET_FLAG(force, FLAG_APPLIED);
-    SET_FLAG(force, FLAG_IS_USED_UP);
-    SOFT_ASSERT(player_status_set_from_source(force, food, "food"),
-                "Failed to publish food status for %s",
-                object_get_str(food));
 
     force = object_insert_into(force, who, 0);
     SOFT_ASSERT(force != NULL,
@@ -509,14 +565,16 @@ static void food_afflict(object *who, object *food) {
 
                 break;
 
-            case ATNR_DRAIN:
-                if (!immune) {
-                    for (int i = 0; i < MIN(MAX(1, value / 25), FOOD_DRAIN_MAX); i++) {
-                        drain_stat(who);
-                    }
+            case ATNR_DRAIN: {
+                /* Drain protection lowers how many stats are drained. */
+                int drains = MIN(MAX(1, value / 25), FOOD_DRAIN_MAX);
+                drains = drains * (100 - MAX(0, who->protection[ATNR_DRAIN])) / 100;
+                for (int i = 0; i < drains; i++) {
+                    drain_stat(who);
                 }
 
                 break;
+            }
 
             case ATNR_POISON:
                 attack_perform_poison(who, food, MAX(1, value / 5));
@@ -603,12 +661,17 @@ static void food_eat_special(object *who, object *food) {
             who->stats.hp += tmp;
 
             draw_info(COLOR_WHITE, who, "Eck!... that was rotten food!");
-        } else {
+        } else if (food->stats.hp > 0) {
             draw_info(COLOR_WHITE, who, "You begin to feel better.");
-            who->stats.hp += MAX(0, food->stats.hp) * scale / 4;
+            who->stats.hp += food->stats.hp * scale / 4;
             if (who->stats.hp > who->stats.maxhp) {
                 who->stats.hp = who->stats.maxhp;
             }
+        } else {
+            /* Food that is bad by nature hurts as written. */
+            player_set_killer(CONTR(who), food->name);
+            who->stats.hp += food->stats.hp;
+            draw_info(COLOR_WHITE, who, "That did not agree with you.");
         }
     }
 
@@ -622,12 +685,15 @@ static void food_eat_special(object *who, object *food) {
             if (who->stats.sp < 0) {
                 who->stats.sp = 0;
             }
-        } else {
+        } else if (food->stats.sp > 0) {
             draw_info(COLOR_WHITE, who, "You feel a rush of magical energy!");
-            who->stats.sp += MAX(0, food->stats.sp) * scale / 4;
+            who->stats.sp += food->stats.sp * scale / 4;
             if (who->stats.sp > who->stats.maxsp) {
                 who->stats.sp = who->stats.maxsp;
             }
+        } else {
+            draw_info(COLOR_WHITE, who, "Your mana is drained!");
+            who->stats.sp = MAX(0, who->stats.sp + food->stats.sp);
         }
     }
 
@@ -712,7 +778,6 @@ static void food_curse_affliction(object *op) {
         ATNR_BLIND,
         ATNR_SLOW,
         ATNR_PARALYZE,
-        ATNR_DRAIN,
     };
 
     int atnr = ATNR_CONFUSION;

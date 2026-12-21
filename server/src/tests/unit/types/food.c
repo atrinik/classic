@@ -404,6 +404,103 @@ START_TEST(test_only_good_generation_never_curses_food) {
 }
 END_TEST
 
+START_TEST(test_duration_is_capped) {
+    object *food = arch_get("food_generic");
+    food->level = MAXLEVEL;
+    food->magic = -FOOD_MAGIC_MAX;
+    SET_FLAG(food, FLAG_DAMNED);
+
+    ck_assert_int_eq(food_effect_seconds(food), FOOD_EFFECT_MAX_SECONDS);
+
+    object_destroy(food);
+}
+END_TEST
+
+START_TEST(test_max_hp_bonus_is_flat) {
+    mapstruct *map;
+    object *pl;
+
+    check_setup_env_pl(&map, &pl);
+    living_update(pl);
+    int32_t maxhp = pl->stats.maxhp;
+    int16_t maxsp = pl->stats.maxsp;
+
+    object *food = give_food(pl, "food_generic", "of vigour");
+    food->stats.maxhp = 10;
+    food->stats.maxsp = 5;
+    food = insert_food(pl, food);
+
+    ck_assert_int_eq(object_apply(food, pl, 0), OBJECT_METHOD_OK);
+    ck_assert_int_eq(pl->stats.maxhp, maxhp + 10);
+    ck_assert_int_eq(pl->stats.maxsp, maxsp + 5);
+}
+END_TEST
+
+START_TEST(test_good_food_does_not_wash_away_curse) {
+    mapstruct *map;
+    object *pl;
+
+    check_setup_env_pl(&map, &pl);
+
+    object *cursed = give_food(pl, "food_generic", "of might");
+    cursed->stats.Str = 1;
+    SET_FLAG(cursed, FLAG_CURSED);
+    cursed = insert_food(pl, cursed);
+    object *good = give_food(pl, "food_generic", "of might");
+    good->stats.Str = 1;
+    good = insert_food(pl, good);
+
+    ck_assert_int_eq(object_apply(cursed, pl, 0), OBJECT_METHOD_OK);
+    ck_assert_int_eq(object_apply(good, pl, 0), OBJECT_METHOD_OK);
+    ck_assert_int_eq(count_effects(pl), 2);
+}
+END_TEST
+
+START_TEST(test_stronger_earlier_meal_is_kept) {
+    mapstruct *map;
+    object *pl;
+
+    check_setup_env_pl(&map, &pl);
+
+    object *strong = give_food(pl, "food_generic", "of might");
+    strong->stats.Str = 1;
+    strong->magic = 3;
+    strong = insert_food(pl, strong);
+    object *weak = give_food(pl, "food_generic", "of might");
+    weak->stats.Str = 1;
+    weak = insert_food(pl, weak);
+
+    ck_assert_int_eq(object_apply(strong, pl, 0), OBJECT_METHOD_OK);
+    ck_assert_int_eq(object_apply(weak, pl, 0), OBJECT_METHOD_OK);
+    ck_assert_int_eq(count_effects(pl), 1);
+
+    object *effect = find_effect(pl, "of might");
+    ck_assert_ptr_nonnull(effect);
+    ck_assert_int_eq(effect->stats.Str, 4);
+    ck_assert_int_eq(effect->stats.food, 105);
+}
+END_TEST
+
+START_TEST(test_untitled_food_is_keyed_by_archetype) {
+    mapstruct *map;
+    object *pl;
+
+    check_setup_env_pl(&map, &pl);
+
+    object *food = give_food(pl, "food_generic", NULL);
+    food->stats.Str = 1;
+    food = insert_food(pl, food);
+    object *drink = give_food(pl, "drink_generic", NULL);
+    drink->stats.Dex = 1;
+    drink = insert_food(pl, drink);
+
+    ck_assert_int_eq(object_apply(food, pl, 0), OBJECT_METHOD_OK);
+    ck_assert_int_eq(object_apply(drink, pl, 0), OBJECT_METHOD_OK);
+    ck_assert_ptr_nonnull(find_effect(pl, "food_generic"));
+    ck_assert_ptr_nonnull(find_effect(pl, "drink_generic"));
+}
+END_TEST
+
 static Suite *suite(void) {
     Suite *s = suite_create("food");
     TCase *tc_core = tcase_create("Core");
@@ -426,6 +523,11 @@ static Suite *suite(void) {
     tcase_add_test(tc_core, test_cursed_purifying_drink_does_not_cure);
     tcase_add_test(tc_core, test_generated_food_rolls_within_level_limits);
     tcase_add_test(tc_core, test_only_good_generation_never_curses_food);
+    tcase_add_test(tc_core, test_duration_is_capped);
+    tcase_add_test(tc_core, test_max_hp_bonus_is_flat);
+    tcase_add_test(tc_core, test_good_food_does_not_wash_away_curse);
+    tcase_add_test(tc_core, test_stronger_earlier_meal_is_kept);
+    tcase_add_test(tc_core, test_untitled_food_is_keyed_by_archetype);
 
     return s;
 }

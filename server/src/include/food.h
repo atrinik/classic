@@ -30,6 +30,9 @@
 /** Extra seconds a food effect lasts per item level. */
 #define FOOD_EFFECT_SECONDS_PER_LEVEL 2
 
+/** Longest any food effect lasts, in seconds. */
+#define FOOD_EFFECT_MAX_SECONDS 600
+
 /** Protection and attack points added per point of enchantment. */
 #define FOOD_MAGIC_PERCENT_STEP 5
 
