@@ -17,6 +17,7 @@ COMPONENTS = {
     "client",
     "core",
     "integrated",
+    "server-benchmark",
     "server-coverage",
     "server-release",
     "server-sanitizers",

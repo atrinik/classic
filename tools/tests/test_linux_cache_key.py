@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import re
 import tempfile
 import unittest
 
@@ -89,6 +90,25 @@ class LinuxCacheKeyTests(unittest.TestCase):
                         original, linux_cache_key.build_prefix(**arguments)
                     )
                     material.write_text("flags=-O2\n", encoding="utf-8")
+
+    def test_workflows_use_exactly_the_supported_components(self) -> None:
+        variants = ("coverage", "release", "sanitizers")
+        used = set()
+        for path in (linux_cache_key.ROOT / ".github/workflows").glob("*.yml"):
+            text = path.read_text(encoding="utf-8")
+            for value in re.findall(
+                r"linux_cache_key\.py \\\n\s+--component (.+) \\\n", text
+            ):
+                value = value.strip("'\"")
+                if "${{ matrix.variant }}" in value:
+                    self.assertIn(f"variant: [{', '.join(variants)}]", text)
+                    used.update(
+                        value.replace("${{ matrix.variant }}", variant)
+                        for variant in variants
+                    )
+                else:
+                    used.add(value)
+        self.assertEqual(used, linux_cache_key.COMPONENTS)
 
     def test_unsafe_or_missing_materials_fail_closed(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
