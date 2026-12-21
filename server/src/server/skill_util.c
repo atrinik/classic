@@ -151,17 +151,12 @@ int64_t do_skill(object *op, int dir, const char *params) {
     return success;
 }
 
-/** How much each level a monster has over the skill raises the per-kill cap. */
-#define KILL_EXP_CAP_LEVEL_BONUS 0.25f
-/** Most levels over the skill that raise the per-kill cap. */
-#define KILL_EXP_CAP_MAX_LEVELS 4
-
 /**
  * Calculates amount of experience can be gained for successful use of a skill.
  *
- * The gain is capped to a fraction of the skill's current level. For monsters
- * above the skill level the cap rises with the level difference, up to double,
- * so that harder kills are worth more even when the cap applies.
+ * Monster kills are limited only by exp_gain_limit(), so that harder monsters
+ * are worth more. Everything else, such as books and traps, is capped to a
+ * smaller fraction of the skill's current level.
  *
  * @param who
  * Who used the skill. Cannot be NULL, and must be a player.
@@ -203,6 +198,17 @@ int64_t calc_skill_exp(object *who, object *op, int level) {
         return 0;
     }
 
+    /* We first get a global level difference multiplier */
+    float exp_mul = calc_level_difference(who_lvl, op_lvl);
+    op_exp = (int64_t)((float)op_exp * lev_exp[op_lvl] * exp_mul);
+
+    /* Apply the limit that add_exp() enforces already here, so that kill
+     * experience split between skills and party members is a share of what one
+     * player could gain. */
+    if (op->type == MONSTER) {
+        return MIN(op_exp, exp_gain_limit(who_lvl));
+    }
+
     float max_mul;
     if (who_lvl < 2) {
         max_mul = 0.85f;
@@ -220,15 +226,7 @@ int64_t calc_skill_exp(object *who, object *op, int level) {
         max_mul = 0.25f;
     }
 
-    /* We first get a global level difference multiplier */
-    float exp_mul = calc_level_difference(who_lvl, op_lvl);
-    op_exp = (int64_t)((float)op_exp * lev_exp[op_lvl] * exp_mul);
     float tmp = ((float)(new_levels[who_lvl + 1] - new_levels[who_lvl]) * 0.1f) * max_mul;
-
-    if (op != NULL && op->type == MONSTER && op_lvl > who_lvl) {
-        int levels = MIN(op_lvl - who_lvl, KILL_EXP_CAP_MAX_LEVELS);
-        tmp *= 1.0f + KILL_EXP_CAP_LEVEL_BONUS * (float)levels;
-    }
 
     if ((float)op_exp > tmp) {
         op_exp = (int64_t)tmp;
