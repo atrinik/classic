@@ -400,6 +400,28 @@ sys.exit(0 if os.environ.get('GH_VERIFY_OK') else 1)
         self.assertIn("if: steps.existing.outputs.exists == 'false'", build)
         self.assertIn('atrinik/classic/.github/workflows/appimage-images.yml', release)
 
+    def test_failed_preparation_stops_the_step_and_shows_its_log(self) -> None:
+        workflows = self.workflow() + (ROOT / '.github/workflows/appimage-images.yml').read_text()
+        commands = list(re.finditer(
+            r'^ +\(set -o pipefail; python3 tools/ci/appimage/prepare\.py .*?tee (\S+)\)$',
+            workflows, re.MULTILINE | re.DOTALL))
+        self.assertEqual(len(commands), workflows.count('python3 tools/ci/appimage/prepare.py'))
+        self.assertEqual(len(commands), 3)
+        for match in commands:
+            with self.subTest(log=match[1]), tempfile.TemporaryDirectory() as temporary:
+                workspace = Path(temporary)
+                trusted = workspace / 'tools/ci/appimage'
+                trusted.mkdir(parents=True)
+                (workspace / match[1]).parent.mkdir(parents=True)
+                (trusted / 'prepare.py').write_text("import sys\nsys.exit('fixture origin stalled')\n")
+                # GitHub's default shell is bash -e, without pipefail.
+                result = subprocess.run(['bash', '-e', '-c', match[0] + '\necho continued'], cwd=workspace,
+                                        capture_output=True, text=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn('fixture origin stalled', result.stdout)
+                self.assertNotIn('continued', result.stdout)
+                self.assertIn('fixture origin stalled', (workspace / match[1]).read_text())
+
     def test_prebuilt_verifier_records_only_attested_digests(self) -> None:
         workflow = self.workflow()
         verifier = workflow.split('  appimage-prebuilt:\n', 1)[1].split('\n  candidate:\n', 1)[0]

@@ -331,6 +331,21 @@ draft immediately before deletion. These checks run under the publication queue;
 they do not make GitHub's release DELETE conditional or permit concurrent manual
 mutations. Local fixtures and this historical audit do not authorize deletion.
 
+The `v5.135.0` Package Release failed in all four runs, including an operator
+retry on 2026-12-21, while preparing the AppImage build inputs. The tagged
+`prepare.py` tries each download once with a 120-second timeout, and the failed
+steps ended after about 120 seconds, which points to a stalled upstream host.
+The Windows server, Windows client and server image jobs succeeded, and
+complete-candidate validation and publication were skipped. The 2026-12-21 audit
+found no complete release candidate, zero draft assets, and no
+`classic-server:5.135.0` registry manifest, while `5.134.0` stayed readable.
+The policy binds only draft `485894445`, tag source
+`93696ec5f77cb23e87111a2c8950679bbf0d7d84`, and failed runs `49986252779`,
+`50107150809`, `50193316019` and `50897602301`, under the same retirement guard.
+Do not dispatch or rerun Package Release for this tag: a new run or attempt no
+longer matches the policy and stops the retirement. The next semantic version
+contains the download retries and all later first-parent fixes.
+
 If a failed run reached complete-candidate validation but a defect in its
 publication code makes a job rerun impossible, the semantic-release guard
 searches a bounded, paginated window of failed Package Release runs. It
@@ -701,6 +716,11 @@ on hosts without the SDK. This platform inspector can be an older LLVM version
 linker and binary utilities used to build application and dependency binaries.
 Both inspector output formats retain the same ELF compatibility and safety
 guards. Candidate `PATH` and `READELF` cannot select the host inspector.
+`tools/ci/appimage/prepare.py` makes up to three rounds for each locked
+download. For the ca-certificates, curl, musl and zlib inputs each round also
+tries a byte-identical fallback host, listed beside the retry limits in that
+script. The locked SHA-256 authenticates the bytes from every host, and the job
+log names each input and URL that failed.
 The trusted caller supplies `tools/ci/appimage/prepare.py` with required
 `--compiler-image ghcr.io/atrinik/classic-build:VERSION@sha256:DIGEST`, its Dockerfile
 and `smoke.sh`. The exact candidate checkout and staged inputs are read-only
