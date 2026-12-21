@@ -631,6 +631,27 @@ START_TEST(test_cursed_drinks_only_confuse) {
 }
 END_TEST
 
+START_TEST(test_cursed_food_does_not_replace_damned_effect) {
+    mapstruct *map;
+    object *pl;
+
+    check_setup_env_pl(&map, &pl);
+
+    object *damned = give_food(pl, "food_generic", "of poison");
+    damned->stats.Str = 1;
+    SET_FLAG(damned, FLAG_DAMNED);
+    damned = insert_food(pl, damned);
+    object *cursed = give_food(pl, "food_generic", "of poison");
+    cursed->stats.Str = 1;
+    SET_FLAG(cursed, FLAG_CURSED);
+    cursed = insert_food(pl, cursed);
+
+    ck_assert_int_eq(object_apply(damned, pl, 0), OBJECT_METHOD_OK);
+    ck_assert_int_eq(object_apply(cursed, pl, 0), OBJECT_METHOD_OK);
+    ck_assert_int_eq(count_effects(pl), 2);
+}
+END_TEST
+
 static Suite *suite(void) {
     Suite *s = suite_create("food");
     TCase *tc_core = tcase_create("Core");
@@ -664,6 +685,7 @@ static Suite *suite(void) {
     tcase_add_test(tc_core, test_food_restores_and_rotten_food_drains);
     tcase_add_test(tc_core, test_purifying_drink_cures_poison);
     tcase_add_test(tc_core, test_cursed_drinks_only_confuse);
+    tcase_add_test(tc_core, test_cursed_food_does_not_replace_damned_effect);
 
     return s;
 }

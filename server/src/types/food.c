@@ -268,8 +268,9 @@ static const char *food_effect_key(const object *food) {
 /**
  * Find the force left by an earlier meal of the same kind of food.
  *
- * The force must also match the food's curse state, so good food never
- * washes away the effect of cursed food of the same kind.
+ * The force must also match the food's curse state (good, cursed or
+ * damned), so good food never washes away the effect of cursed food of the
+ * same kind, nor cursed food that of damned food.
  *
  * @param who
  * The eater.
@@ -280,14 +281,14 @@ static const char *food_effect_key(const object *food) {
  */
 static object *food_find_effect(object *who, const object *food) {
     const char *key = food_effect_key(food);
-    int bad = food_is_bad(food) ? 1 : 0;
+    int curse = food_curse_multiplier(food) - 1;
 
     for (object *tmp = who->inv; tmp != NULL; tmp = tmp->below) {
         if (tmp->type != FORCE || tmp->name == NULL || strcmp(tmp->name, FOOD_EFFECT_NAME) != 0) {
             continue;
         }
 
-        if (tmp->last_heal != bad) {
+        if (tmp->last_heal != curse) {
             continue;
         }
 
@@ -406,12 +407,12 @@ static void food_create_force(object *who, object *food) {
     /* Remember the enchantment and curse state, to compare and match
      * later meals of the same kind. */
     force->last_eat = food->magic;
-    force->last_heal = food_is_bad(food) ? 1 : 0;
+    force->last_heal = food_curse_multiplier(food) - 1;
 
     /* Tick once a second, counting down the effect's duration. */
     force->speed = 1.0 / MAX_TICKS;
     force->speed_left = -1.0;
-    force->stats.food = seconds;
+    force->stats.food = old != NULL ? MAX(seconds, old->stats.food) : seconds;
 
     SET_FLAG(force, FLAG_APPLIED);
     SET_FLAG(force, FLAG_IS_USED_UP);
@@ -566,11 +567,12 @@ static void food_afflict(object *who, object *food) {
                 break;
 
             case ATNR_DRAIN: {
-                /* Drain protection lowers how many stats are drained. */
+                /* Each drain is resisted with a chance of the drain protection. */
                 int drains = MIN(MAX(1, value / 25), FOOD_DRAIN_MAX);
-                drains = drains * (100 - MAX(0, who->protection[ATNR_DRAIN])) / 100;
                 for (int i = 0; i < drains; i++) {
-                    drain_stat(who);
+                    if (rndm(1, 100) > who->protection[ATNR_DRAIN]) {
+                        drain_stat(who);
+                    }
                 }
 
                 break;
@@ -815,8 +817,6 @@ static int process_treasure_func(object *op,
             if (op->magic == 0) {
                 op->magic = rndm(0, limit);
             }
-
-            op->value += op->value * MAX(0, op->magic) / 2;
         }
     }
 
@@ -888,6 +888,11 @@ static int process_treasure_func(object *op,
                 op->title = add_refcount(shstr_cons.of_poison);
             }
         }
+    }
+
+    /* Enchanted food is worth more; a curse rolled above voids that. */
+    if (!food_is_bad(op) && op->magic > 0) {
+        op->value += op->value * op->magic / 2;
     }
 
     /* Only magical food gets a level: plain food keeps stacking. The level
