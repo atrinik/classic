@@ -25,6 +25,9 @@ DOWNLOAD_TOTAL_SECONDS = 180
 # They live here because release recovery requires each tag's packaging lock to
 # match the current recipe; the locked digest still authenticates every byte.
 FALLBACK_URLS = {
+    # ca-certificates 20240203
+    '641de77d8f142cfd62a1a6f964ba67b20754d3337c480efb529d086075a06c9a':
+        ('http://archive.ubuntu.com/ubuntu/pool/main/c/ca-certificates/ca-certificates_20240203_all.deb',),
     # curl 8.18.0
     'e9274a5f8ab5271c0e0e6762d2fce194d5f98acc568e4ce816845b2dcc0cf88f':
         ('https://github.com/curl/curl/releases/download/curl-8_18_0/curl-8.18.0.tar.gz',),
@@ -54,10 +57,12 @@ def digest(path):
 
 
 def fetch(url, path):
-    """Copy one response to path, bounding both a stall and a slow trickle."""
+    """Copy one response to path, bounding a stalled and a trickling body."""
     deadline = time.monotonic() + DOWNLOAD_TOTAL_SECONDS
     with urllib.request.urlopen(url, timeout=DOWNLOAD_STALL_SECONDS) as response, path.open('wb') as output:
-        while chunk := response.read(64 * 1024):
+        # read1 returns after one receive; read would wait for a full chunk and
+        # let a trickle postpone the deadline check.
+        while chunk := response.read1(64 * 1024):
             output.write(chunk)
             if time.monotonic() > deadline:
                 raise TimeoutError(f'transfer exceeded {DOWNLOAD_TOTAL_SECONDS} seconds')

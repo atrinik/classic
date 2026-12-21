@@ -62,9 +62,9 @@ jobs:
           if test -s "${source_lock_path}"; then
             compiler_arguments=(--source-packaging-lock "${source_lock_path}")
           fi
-          python3 tools/ci/appimage/prepare.py --output build/appimage-context \
+          (set -o pipefail; python3 tools/ci/appimage/prepare.py --output build/appimage-context \
             --compiler-image "${compiler_image}" "${compiler_arguments[@]}" \
-            > build/appimage-publication/prepare.log 2>&1 || { cat build/appimage-publication/prepare.log >&2; exit 1; }
+            2>&1 | tee build/appimage-publication/prepare.log)
           context_key=$(python3 tools/ci/appimage/context_key.py --context build/appimage-context \
             --graphical-dockerfile tools/ci/appimage/graphical.Dockerfile)
           {

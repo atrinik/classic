@@ -256,19 +256,35 @@ class IntegrityTests(unittest.TestCase):
         self.assertEqual(sleeps, 0)
 
     def test_persistent_download_failure_is_bounded(self):
+        # One spare response shows that the retries stop on their own.
+        responses = [TimeoutError('timed out')] * (prepare.DOWNLOAD_ROUNDS + 1)
         with self.assertRaisesRegex(ValueError, 'could not download fixture: timed out'):
-            self.fetch_fixture([TimeoutError('timed out')] * prepare.DOWNLOAD_ROUNDS)
+            self.fetch_fixture(responses)
+        self.assertEqual(len(responses), 1)
 
     def test_slow_trickle_exceeds_the_transfer_deadline(self):
+        class Trickle(io.BytesIO):
+            def read(self, size=-1):
+                raise AssertionError('read waits for a full chunk and hides a trickle')
+
+            def read1(self, size=-1):
+                clock[0] += prepare.DOWNLOAD_STALL_SECONDS - 1
+                return b'x'
+
+        clock = [0]
         with tempfile.TemporaryDirectory() as directory:
-            with patch.object(prepare.urllib.request, 'urlopen', return_value=io.BytesIO(b'slow')), \
-                    patch.object(prepare.time, 'monotonic', side_effect=[0, prepare.DOWNLOAD_TOTAL_SECONDS + 1]):
+            with patch.object(prepare.urllib.request, 'urlopen', return_value=Trickle()), \
+                    patch.object(prepare.time, 'monotonic', side_effect=lambda: clock[0]):
                 with self.assertRaisesRegex(TimeoutError, 'transfer exceeded'):
                     prepare.fetch('https://origin.invalid', Path(directory) / 'output')
+        self.assertLessEqual(clock[0], prepare.DOWNLOAD_TOTAL_SECONDS + prepare.DOWNLOAD_STALL_SECONDS)
 
     def test_fallbacks_cover_only_locked_inputs(self):
-        lock = json.loads(Path(__file__).with_name('packaging.lock.json').read_text())
-        locked = {entry['sha256'] for key in ('sources', 'runtime_sources') for entry in lock[key]}
+        root = Path(__file__).parent
+        locks = [json.loads((root / name).read_text())
+                 for name in ('packaging.lock.json', 'historical/packaging.lock.json')]
+        locked = {entry['sha256'] for lock in locks
+                  for key in ('sources', 'runtime_sources', 'bootstrap') for entry in lock[key]}
         self.assertLessEqual(set(prepare.FALLBACK_URLS), locked)
 
 

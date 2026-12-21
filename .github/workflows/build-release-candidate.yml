@@ -432,9 +432,9 @@ jobs:
           if test -s "${source_lock_path}"; then
             compiler_arguments=(--source-packaging-lock "${source_lock_path}")
           fi
-          python3 tools/ci/appimage/prepare.py --output build/appimage-context \
+          (set -o pipefail; python3 tools/ci/appimage/prepare.py --output build/appimage-context \
             --compiler-image "${CLASSIC_LINUX_IMAGE}" "${compiler_arguments[@]}" \
-            > build/appimage-evidence/prepare.log 2>&1 || { cat build/appimage-evidence/prepare.log >&2; exit 1; }
+            2>&1 | tee build/appimage-evidence/prepare.log)
           cp build/appimage-context/packaging.lock.json build/appimage-evidence/
           # Reuse the main-branch prebuilt image for this exact prepared context
           # only after its provenance verifies; build any other target locally.
@@ -901,9 +901,9 @@ jobs:
           if test -s "${source_lock_path}"; then
             compiler_arguments=(--source-packaging-lock "${source_lock_path}")
           fi
-          python3 tools/ci/appimage/prepare.py --output build/appimage-context \
+          (set -o pipefail; python3 tools/ci/appimage/prepare.py --output build/appimage-context \
             --compiler-image "${CLASSIC_LINUX_IMAGE}" "${compiler_arguments[@]}" \
-            > build/appimage-prebuilt/prepare.log 2>&1 || { cat build/appimage-prebuilt/prepare.log >&2; exit 1; }
+            2>&1 | tee build/appimage-prebuilt/prepare.log)
           context_key=$(python3 tools/ci/appimage/context_key.py --context build/appimage-context \
             --graphical-dockerfile tools/ci/appimage/graphical.Dockerfile)
           images='{}'
