@@ -295,6 +295,30 @@ START_TEST(test_fixed_bonus_is_applied_to_item) {
 }
 END_TEST
 
+START_TEST(test_archetype_magic_prevents_random_bonus) {
+    treasure_list_t *random =
+        load_entry("treasureone", "test_own_random", "arrow", "magic 4\nartifact_chance 0");
+    treasure_list_t *fixed =
+        load_entry("treasureone", "test_own_fixed", "arrow", "magic_fix 3\nartifact_chance 0");
+    archetype_t *at = arch_find("arrow");
+    ck_assert_ptr_ne(at, NULL);
+    int8_t original_magic = at->clone.magic;
+    at->clone.magic = 1;
+
+    for (uint64_t seed = 0; seed < NUM_SEEDS; seed++) {
+        outcome_t outcome = generate(random, seed, TREASURE, 201, 0);
+        ck_assert_int_eq(outcome.magic, 1);
+        outcome_free(&outcome);
+    }
+
+    outcome_t outcome = generate(fixed, 1, TREASURE, 201, 0);
+    ck_assert_int_eq(outcome.magic, 3);
+    outcome_free(&outcome);
+
+    at->clone.magic = original_magic;
+}
+END_TEST
+
 START_TEST(test_untyped_creator_halves_cap) {
     treasure_list_t *one =
         load_entry("treasureone", "test_cap_one", "arrow", "magic 1\nartifact_chance 0");
@@ -379,6 +403,7 @@ static Suite *suite(void) {
     tcase_add_test(tc_core, test_roll_magic_uses_difficulty_table_and_cap);
     tcase_add_test(tc_core, test_roll_magic_fixed_bonus_consumes_no_randomness);
     tcase_add_test(tc_core, test_fixed_bonus_is_applied_to_item);
+    tcase_add_test(tc_core, test_archetype_magic_prevents_random_bonus);
     tcase_add_test(tc_core, test_untyped_creator_halves_cap);
     tcase_add_test(tc_core, test_magic_is_rolled_before_artifact);
     tcase_add_test(tc_core, test_type_override_skips_ordinary_magic);

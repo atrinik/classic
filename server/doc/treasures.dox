@@ -10,7 +10,8 @@ generation rules.
 @subsection subsec_magic_fix magic_fix:
 Gives the item this exact magic bonus. No roll is made, and neither
 @ref subsec_magic nor difficulty limits it. A negative value also curses
-the item.
+the item, but is ignored when only good items may be generated (new
+players' equipment).
 
 @subsection subsec_magic magic:
 Upper limit for a random magic bonus. It is used only if magic_fix is 0
@@ -25,17 +26,20 @@ The bonus is generated in this order:
 -# A second roll makes the bonus negative with a chance of 1 in 20.
 -# A bonus above the magic value is lowered to it. A negative magic value
    therefore always gives a negative bonus.
--# When only good items may be generated (new players' equipment), a
-   negative bonus is dropped and the item stays plain.
+-# When only good items may be generated, a negative bonus is dropped and
+   the item stays plain.
 
 A negative bonus also curses the item. When the treasure is generated
 into an object of type 0, as for a single generated item, the magic value
 is halved first, rounding towards zero.
 
 Conversion to an artifact is tried afterwards and rolled separately, so a
-random bonus does not change the chance of getting an artifact. Food,
-potions, scrolls and spell books skip all of the above, including
-magic_fix, and are set up by their own item type.
+random bonus does not change the chance of getting an artifact. Artifacts
+that replace the whole item (copy_artifact) discard its bonus, including
+one from magic_fix; the others keep it.
+
+Food (but not drinks), potions, scrolls and spell books skip all of the
+above, including magic_fix, and are set up by their own item type.
 
 For wealth, magic is the base value of the money instead; see
 @ref subsec_wealth.
@@ -45,10 +49,9 @@ Deprecated and ignored. The server does not use this value to generate
 treasure, so it has no unit, range or default, and leaving it out is the
 same as setting it to any number.
 
-It is still accepted so that existing treasure lists keep loading: any
-whole number is read and thrown away, however large, and anything else is
-an error that stops the server from loading the file, as for the other
-numeric attributes. Do not add it to new entries. It can be removed from
+It is still accepted so that existing treasure lists keep loading. Digits
+with an optional minus sign are read and thrown away, however large the
+number; other text is an error that stops the server from starting. Do not add it to new entries. It can be removed from
 existing ones without changing any loot.
 
 The content release that was current when this was written (v1.40.0) sets
