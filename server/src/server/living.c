@@ -893,8 +893,10 @@ void living_update_player(object *op) {
                     op->stats.ac += tmp->stats.ac + tmp->magic;
                 }
 
-                op->stats.maxhp += tmp->stats.maxhp;
-                op->stats.maxsp += tmp->stats.maxsp;
+                /* Like equipment, forces grant a flat max HP/SP bonus
+                 * that the level multipliers below do not scale. */
+                max_bonus_hp += tmp->stats.maxhp;
+                max_bonus_sp += tmp->stats.maxsp;
             }
 
             if (tmp->type == DISEASE || tmp->type == SYMPTOM) {

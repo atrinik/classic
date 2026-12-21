@@ -182,6 +182,28 @@ bool player_status_set_from_source(object *op, const object *source, const char 
                                    value);
         have_value = true;
     }
+    const struct {
+        const char *name;
+        int value;
+    } combat_values[] = {
+        {"wc", op->stats.wc},
+        {"dam", op->stats.dam},
+        {"ac", op->stats.ac},
+        {"max hp", op->stats.maxhp},
+        {"max sp", op->stats.maxsp},
+        {"speed", (int)op->stats.exp},
+    };
+    for (size_t i = 0; i < arraysize(combat_values); i++) {
+        if (combat_values[i].value == 0) {
+            continue;
+        }
+        stringbuffer_append_printf(tooltip,
+                                   "%s%s %+d",
+                                   have_value ? ", " : "",
+                                   combat_values[i].name,
+                                   combat_values[i].value);
+        have_value = true;
+    }
     for (int i = 0; i < NROFATTACKS; i++) {
         if (op->attack[i] != 0) {
             stringbuffer_append_printf(tooltip,
