@@ -406,6 +406,19 @@ int64_t skill_exp_to_character_exp(const object *skill, int skill_nr) {
 }
 
 /**
+ * Calculate the most experience a skill can gain at once, unless the gain is
+ * exact: a quarter of the experience its current level spans.
+ *
+ * @param level
+ * Current level of the skill.
+ * @return
+ * The limit.
+ */
+int64_t exp_gain_limit(int level) {
+    return (int64_t)((new_levels[level + 1] - new_levels[level]) / 4);
+}
+
+/**
  * Add experience to player.
  * @param op
  * The player.
@@ -462,9 +475,7 @@ int64_t add_exp(object *op, int64_t exp_gain, int skill_nr, int exact) {
 
     /* General adjustments for playbalance */
     if (!exact) {
-        int64_t limit;
-
-        limit = (new_levels[exp_skill->level + 1] - new_levels[exp_skill->level]) / 4;
+        int64_t limit = exp_gain_limit(exp_skill->level);
 
         if (exp_gain > limit) {
             exp_gain = limit;
