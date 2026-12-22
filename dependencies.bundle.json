@@ -1,13 +1,13 @@
 {
   "schema_version": 1,
   "image": "ghcr.io/atrinik/classic-dependencies",
-  "tag": "materials-eb3cf07663016e3f717815eed06ea33f0ccf6bbd8a1ca247d977d8c89be9973f",
-  "digest": "sha256:fe21b26ae2c4f61342cd9d5a6dde4ebe1f483722cf0b7c86325f5dcbc64b9daa",
-  "material_digest": "sha256:eb3cf07663016e3f717815eed06ea33f0ccf6bbd8a1ca247d977d8c89be9973f",
-  "bundle_manifest_sha256": "sha256:fc934222f012be0767db83b72ae88aa9c17c249d13343708007f5daa3a6d0970",
+  "tag": "materials-12bc447d095b48f45a63eb4967f904eace1d1112690c69c218de64b2a7376a3c",
+  "digest": "sha256:2e99eb56853874c8083f3e8f2aea059550d5e0c385b03df1221e12860d9f58f2",
+  "material_digest": "sha256:12bc447d095b48f45a63eb4967f904eace1d1112690c69c218de64b2a7376a3c",
+  "bundle_manifest_sha256": "sha256:ef982c7b49dad4ff19ebc4f83f8eba528f59296d4310d29832e04b8dc187930d",
   "source_locks": {
     "client/dependencies.lock.json": "4d9ff50fa2f3d5af9cc8a79f394c39743d2b38d6374512b7ef1bf393c4f31d31",
-    "server/dependencies.lock.json": "2c8129c31f5c0ddcff5160150c0a077666faa2032ef2c20fee6d199699895d28",
+    "server/dependencies.lock.json": "f7e45f4ea56436235ee2215095a0b69168ee37a2ee32fef54b5eb238bb3112ae",
     "server/cmake/immutable_sources.lock.json": "48ecf2b5037d53ffe6a92613906eeeef67440636c71cb7c9190ad847b67bd254"
   },
   "acquisition_contracts": {
@@ -15,5 +15,5 @@
     "tools/release/classic_sound.py": "ba443a23b225b07bb0a56da3dd69374deaa49262439bc8f2f0ba41635613e8b2",
     "tools/release/dependency_bundle.py": "0e5f4b333bd90f0700128f45520eafe278b34b34b964163886660074b96e98e9"
   },
-  "verified_input_bundle_digest": "sha256:afc418a706964dd50f5c3429fde9b50f6ac76fe6623f205f963eb7bc96b3de81"
+  "verified_input_bundle_digest": "sha256:e938934f5260433d7f19fb829dcedda9f0b612cd6bd5b545932acc86cf4c0fc8"
 }
