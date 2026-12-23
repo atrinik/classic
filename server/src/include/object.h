@@ -187,6 +187,14 @@ struct obj {
     /** Transient propagation membership; never copied or serialized. */
     struct propagation_entry *propagation;
 
+    /**
+     * The connection whose list holds this object, or NULL. It belongs to the
+     * map the object was connected on, which need not be the map it is on now.
+     * FLAG_IS_LINKED and path_attuned can differ: object_copy() copies them.
+     * Never copied or serialized; only connection.c and links.c change it.
+     */
+    struct oblnk *connection;
+
     /* These get an extra add_refcount(), after having been copied by memcpy().
      * All fields below this point are automatically copied by memcpy. If
      * adding something that needs a refcount updated, make sure you modify

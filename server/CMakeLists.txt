@@ -461,6 +461,7 @@ if (BUILD_TESTING AND NOT MINGW)
             ${CMAKE_CURRENT_SOURCE_DIR}/src/tests/data/plugin_python/python_unit_actor_callbacks.py
             ${CMAKE_CURRENT_SOURCE_DIR}/src/tests/data/plugin_python/python_unit_books.py
             ${CMAKE_CURRENT_SOURCE_DIR}/src/tests/data/plugin_python/python_unit_calendar.py
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/tests/data/plugin_python/python_unit_connection.py
             ${CMAKE_CURRENT_SOURCE_DIR}/src/tests/data/plugin_python/python_unit_fail.py
             ${CMAKE_CURRENT_SOURCE_DIR}/src/tests/data/plugin_python/python_unit_packets.py
             ${CMAKE_CURRENT_SOURCE_DIR}/src/tests/data/plugin_python/python_unit_pass.py)
