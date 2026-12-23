@@ -2461,9 +2461,7 @@ void object_destroy(object *op) {
     propagation_object_destroyed(op);
     object_combat_contributions_free(op);
 
-    if (QUERY_FLAG(op, FLAG_IS_LINKED)) {
-        connection_object_remove(op);
-    }
+    connection_object_remove(op);
 
     /* Remove and free the inventory. */
     object_destroy_inv(op);

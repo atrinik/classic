@@ -1,7 +1,7 @@
 /*************************************************************************
  *           Atrinik, a Multiplayer Online Role Playing Game             *
  *                                                                       *
- *   Copyright (C) 2009-2014 Zoey Rose and Atrinik Development Team      *
+ *   Copyright (C) 2009-2026 Zoey Rose and Atrinik Development Team      *
  *                                                                       *
  * Fork from Crossfire (Multiplayer game for X-windows).                 *
  *                                                                       *
@@ -42,9 +42,12 @@ static int move_on_func(object *op, object *victim, object *originator, int stat
     HARD_ASSERT(victim != NULL);
 
     if (pedestal_matches_obj(op, victim)) {
+        tag_t count = op->count;
+        tag_t victim_count = victim->count;
         connection_trigger(op, state);
 
-        if (op->last_heal != 0) {
+        if (object_reference_matches(op, count) && op->last_heal != 0 &&
+            object_reference_matches(victim, victim_count)) {
             decrease_ob(victim);
         }
     }

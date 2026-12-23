@@ -1,7 +1,7 @@
 /*************************************************************************
  *           Atrinik, a Multiplayer Online Role Playing Game             *
  *                                                                       *
- *   Copyright (C) 2009-2014 Zoey Rose and Atrinik Development Team      *
+ *   Copyright (C) 2009-2026 Zoey Rose and Atrinik Development Team      *
  *                                                                       *
  * Fork from Crossfire (Multiplayer game for X-windows).                 *
  *                                                                       *
@@ -94,7 +94,7 @@ void free_objectlink(objectlink *ol) {
 }
 
 /**
- * Recursively free all objectlinks.
+ * Recursively free the links of a connection.
  * @param ol
  * The objectlink.
  */
@@ -103,17 +103,18 @@ static void free_objectlink_recursive(objectlink *ol) {
         free_objectlink_recursive(ol->next);
     }
 
-    if (OBJECT_VALID(ol->objlink.ob, ol->id)) {
-        CLEAR_FLAG(ol->objlink.ob, FLAG_IS_LINKED);
-    }
+    /* An object leaves its connection before it is freed, so every object
+     * still listed exists, even if it is off the map or on another one. */
+    CLEAR_FLAG(ol->objlink.ob, FLAG_IS_LINKED);
+    ol->objlink.ob->connection = NULL;
 
     free_objectlink_simple(ol);
 }
 
 /**
- * Recursively free all linked lists of objectlink pointers
- * @warning Only call for lists with FLAG_IS_LINKED - friendly lists
- * and some others handle their own objectlink malloc/free.
+ * Recursively free all connections of a map.
+ * @warning Only call for the connections of a map (mapstruct::buttons) -
+ * other lists handle their own objectlink malloc/free.
  * @param obp
  * The oblinkpt
  */

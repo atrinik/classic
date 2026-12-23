@@ -18,6 +18,7 @@
 #include <connection.h>
 #include <map.h>
 #include <object.h>
+#include <object_methods.h>
 
 static object *linked_object(mapstruct *map, int x, int connected) {
     object *op = arch_get("empty_archetype");
@@ -46,8 +47,8 @@ static size_t connection_count(const mapstruct *map) {
 }
 
 /** Check that a connection holds exactly these objects, last added first. */
-static void check_members(const mapstruct *map, int connected, object *const *expected,
-                          size_t count) {
+static void
+check_members(const mapstruct *map, int connected, object *const *expected, size_t count) {
     const objectlink *ol = map->buttons;
     while (ol != NULL && ol->value != connected) {
         ol = ol->next;
@@ -111,6 +112,293 @@ START_TEST(test_add_again_moves_to_the_new_connection) {
 }
 END_TEST
 
+/** Take an object off its map and put it on another one. */
+static void move_to_map(object *op, mapstruct *map) {
+    object_remove(op, 0);
+    ck_assert_ptr_eq(object_insert_map(op, map, NULL, INS_NO_MERGE | INS_NO_WALK_ON), op);
+}
+
+START_TEST(test_destroy_on_another_map_unlinks) {
+    mapstruct *map = get_empty_map(8, 8);
+    mapstruct *elsewhere = get_empty_map(8, 8);
+    object *first = linked_object(map, 0, 5);
+    object *second = linked_object(map, 1, 5);
+
+    /* The connection stays the one of the map it was made on. */
+    move_to_map(second, elsewhere);
+    check_members(map, 5, (object *const[]){second, first}, 2);
+
+    destroy(second);
+    check_members(map, 5, (object *const[]){first}, 1);
+}
+END_TEST
+
+START_TEST(test_destroy_in_an_inventory_unlinks) {
+    mapstruct *map = get_empty_map(8, 8);
+    object *first = linked_object(map, 0, 5);
+    object *second = linked_object(map, 1, 5);
+    object *holder = linked_object(map, 2, 6);
+
+    object_remove(second, 0);
+    second = object_insert_into(second, holder, INS_NO_MERGE);
+    ck_assert_ptr_null(second->map);
+    destroy(holder);
+    check_members(map, 5, (object *const[]){first}, 1);
+    check_members(map, 6, NULL, 0);
+}
+END_TEST
+
+START_TEST(test_add_on_another_map_leaves_the_first) {
+    mapstruct *map = get_empty_map(8, 8);
+    mapstruct *elsewhere = get_empty_map(8, 8);
+    object *op = linked_object(map, 0, 5);
+    move_to_map(op, elsewhere);
+    connection_object_add(op, elsewhere, 6);
+    check_members(map, 5, NULL, 0);
+    check_members(elsewhere, 6, (object *const[]){op}, 1);
+}
+END_TEST
+
+START_TEST(test_map_teardown_unlinks_an_object_that_left) {
+    mapstruct *map = get_empty_map(8, 8);
+    mapstruct *elsewhere = get_empty_map(8, 8);
+    object *moved = linked_object(map, 0, 5);
+    object *held = linked_object(map, 1, 5);
+    move_to_map(moved, elsewhere);
+    object_remove(held, 0);
+
+    delete_map(map);
+    ck_assert(!QUERY_FLAG(moved, FLAG_IS_LINKED));
+    ck_assert(!QUERY_FLAG(held, FLAG_IS_LINKED));
+    connection_object_add(moved, elsewhere, 6);
+    check_members(elsewhere, 6, (object *const[]){moved}, 1);
+    destroy(moved);
+    check_members(elsewhere, 6, NULL, 0);
+    object_destroy(held);
+}
+END_TEST
+
+/** What the first triggered object does to the connection. */
+typedef enum trigger_action {
+    ACTION_NONE,
+    ACTION_DESTROY_SELF,
+    ACTION_DESTROY_NEXT,
+    ACTION_RELINK_SELF,
+    ACTION_RELINK_NEXT,
+    ACTION_RELINK_BOTH_BACK,
+    ACTION_PICK_UP_NEXT,
+    ACTION_DESTROY_CAUSE,
+    ACTION_DELETE_MAP,
+} trigger_action_t;
+
+static struct {
+    trigger_action_t action;
+    object *self;
+    object *next;
+    object *cause;
+    object *holder;
+    mapstruct *map;
+    object *seen[16];
+    size_t seen_num;
+} trigger;
+
+/** Record the object, and let the first one do its worst. */
+static int record_trigger(object *op, object *cause, int state) {
+    ck_assert_uint_lt(trigger.seen_num, 16);
+    trigger.seen[trigger.seen_num++] = op;
+    if (op != trigger.self) {
+        return OBJECT_METHOD_OK;
+    }
+    switch (trigger.action) {
+        case ACTION_NONE:
+            break;
+        case ACTION_DESTROY_SELF:
+            destroy(op);
+            break;
+        case ACTION_DESTROY_NEXT:
+            destroy(trigger.next);
+            break;
+        case ACTION_RELINK_SELF:
+            connection_object_add(op, trigger.map, 6);
+            break;
+        case ACTION_RELINK_NEXT:
+            connection_object_add(trigger.next, trigger.map, 6);
+            break;
+        case ACTION_RELINK_BOTH_BACK:
+            connection_object_add(op, trigger.map, 5);
+            connection_object_add(trigger.next, trigger.map, 5);
+            break;
+        case ACTION_PICK_UP_NEXT:
+            object_remove(trigger.next, 0);
+            object_insert_into(trigger.next, trigger.holder, INS_NO_MERGE);
+            break;
+        case ACTION_DESTROY_CAUSE:
+            destroy(trigger.cause);
+            break;
+        case ACTION_DELETE_MAP:
+            delete_map(trigger.map);
+            break;
+    }
+    return OBJECT_METHOD_OK;
+}
+
+static int record_trigger_button(object *op, object *cause, int state) {
+    return record_trigger(op, cause, state);
+}
+
+/**
+ * Trigger connection 5, whose objects are, in walking order, self, next, last
+ * and cause, while connection 6 of the same map holds the holder.
+ */
+static void run_trigger(trigger_action_t action, bool button, const char *expected) {
+    object_methods_t *methods = OBJECT_METHODS(TYPE_HANDLE);
+    object_methods_t saved = *methods;
+    methods->trigger_func = record_trigger;
+    methods->trigger_button_func = record_trigger_button;
+
+    mapstruct *map = get_empty_map(8, 8);
+    object *holder = linked_object(map, 0, 6);
+    object *cause = linked_object(map, 1, 5);
+    object *last = linked_object(map, 2, 5);
+    object *next = linked_object(map, 3, 5);
+    object *self = linked_object(map, 4, 5);
+    object *all[] = {self, next, last, cause, holder};
+    for (size_t i = 0; i < arraysize(all); i++) {
+        all[i]->type = TYPE_HANDLE;
+    }
+    memset(&trigger, 0, sizeof(trigger));
+    trigger.action = action;
+    trigger.self = self;
+    trigger.next = next;
+    trigger.cause = cause;
+    trigger.holder = holder;
+    trigger.map = map;
+
+    if (button) {
+        connection_trigger_button(cause, 1);
+    } else {
+        connection_trigger(cause, 1);
+    }
+
+    /* One letter for each triggered object: s, n, l, c or h. */
+    char seen[17] = "";
+    for (size_t i = 0; i < trigger.seen_num; i++) {
+        char letter = '?';
+        for (size_t j = 0; j < arraysize(all); j++) {
+            if (trigger.seen[i] == all[j]) {
+                letter = "snlch"[j];
+            }
+        }
+        seen[i] = letter;
+    }
+    *methods = saved;
+    ck_assert_str_eq(seen, expected);
+}
+
+static const struct {
+    trigger_action_t action;
+    const char *expected;
+} trigger_cases[] = {
+    {ACTION_NONE, "snlc"},
+    {ACTION_DESTROY_SELF, "snlc"},
+    {ACTION_DESTROY_NEXT, "slc"},
+    {ACTION_RELINK_SELF, "snlc"},
+    {ACTION_RELINK_NEXT, "slc"},
+    {ACTION_RELINK_BOTH_BACK, "snlc"},
+    {ACTION_PICK_UP_NEXT, "slc"},
+    {ACTION_DESTROY_CAUSE, "s"},
+    {ACTION_DELETE_MAP, "s"},
+};
+
+START_TEST(test_trigger_survives_its_callbacks) {
+    run_trigger(trigger_cases[_i].action, false, trigger_cases[_i].expected);
+}
+END_TEST
+
+START_TEST(test_trigger_button_survives_its_callbacks) {
+    run_trigger(trigger_cases[_i].action, true, trigger_cases[_i].expected);
+}
+END_TEST
+
+/** The switch that starts a trigger must not touch what the trigger destroyed. */
+START_TEST(test_handle_survives_its_own_destruction) {
+    mapstruct *map = get_empty_map(8, 8);
+    object *applier = linked_object(map, 0, 6);
+    object *handle = arch_get("handle_lever");
+    ck_assert_ptr_nonnull(handle);
+    handle->x = 1;
+    handle = object_insert_map(handle, map, NULL, INS_NO_MERGE | INS_NO_WALK_ON);
+    ck_assert_ptr_nonnull(handle);
+    handle->stats.exp = 2;
+    connection_object_add(handle, map, 5);
+    object *self = linked_object(map, 2, 5);
+    self->type = GATE;
+
+    object_methods_t *methods = OBJECT_METHODS(GATE);
+    object_methods_t saved = *methods;
+    methods->trigger_func = record_trigger;
+    memset(&trigger, 0, sizeof(trigger));
+    trigger.action = ACTION_DESTROY_CAUSE;
+    trigger.self = self;
+    trigger.cause = handle;
+    ck_assert_int_eq(object_apply(handle, applier, 0), OBJECT_METHOD_OK);
+    *methods = saved;
+
+    ck_assert_uint_eq(trigger.seen_num, 1);
+    /* Its freed storage must not have been set to run. */
+    ck_assert(OBJECT_FREE(handle));
+    for (const object *op = active_objects; op != NULL; op = op->active_next) {
+        ck_assert_ptr_ne(op, handle);
+    }
+    ck_assert(DBL_EQUAL(handle->speed, 0.0));
+}
+END_TEST
+
+START_TEST(test_detector_survives_its_own_destruction) {
+    mapstruct *map = get_empty_map(8, 8);
+    object *victim = linked_object(map, 0, 6);
+    object *detector = linked_object(map, 1, 5);
+    detector->type = DETECTOR;
+    detector->last_heal = 1;
+    object *self = linked_object(map, 2, 5);
+    self->type = GATE;
+
+    object_methods_t *methods = OBJECT_METHODS(GATE);
+    object_methods_t saved = *methods;
+    methods->trigger_func = record_trigger;
+    memset(&trigger, 0, sizeof(trigger));
+    trigger.action = ACTION_DESTROY_CAUSE;
+    trigger.self = self;
+    /* First what was detected goes, then the detector itself. */
+    trigger.cause = _i == 0 ? victim : detector;
+    ck_assert_int_eq(object_move_on(detector, victim, NULL, 1), OBJECT_METHOD_OK);
+    *methods = saved;
+
+    ck_assert_uint_eq(trigger.seen_num, 1);
+    ck_assert(OBJECT_FREE(trigger.cause));
+    ck_assert(!OBJECT_FREE(_i == 0 ? detector : victim));
+}
+END_TEST
+
+START_TEST(test_copy_is_not_in_the_connection) {
+    mapstruct *map = get_empty_map(8, 8);
+    object *op = linked_object(map, 0, 5);
+    object *copy = object_get();
+    object_copy(copy, op, false);
+    ck_assert_ptr_null(copy->connection);
+    object_destroy(copy);
+    check_members(map, 5, (object *const[]){op}, 1);
+
+    /* Overwriting a connected object must not hide its link. */
+    object *plain = arch_get("empty_archetype");
+    object_copy(op, plain, false);
+    ck_assert(!QUERY_FLAG(op, FLAG_IS_LINKED));
+    destroy(op);
+    check_members(map, 5, NULL, 0);
+    object_destroy(plain);
+}
+END_TEST
+
 static Suite *suite(void) {
     Suite *s = suite_create("connection");
     TCase *tc_core = tcase_create("Core");
@@ -121,6 +409,18 @@ static Suite *suite(void) {
     tcase_add_test(tc_core, test_remove_keeps_the_other_objects_linked);
     tcase_add_test(tc_core, test_destroy_every_object_of_a_connection);
     tcase_add_test(tc_core, test_add_again_moves_to_the_new_connection);
+    tcase_add_test(tc_core, test_destroy_on_another_map_unlinks);
+    tcase_add_test(tc_core, test_destroy_in_an_inventory_unlinks);
+    tcase_add_test(tc_core, test_add_on_another_map_leaves_the_first);
+    tcase_add_test(tc_core, test_map_teardown_unlinks_an_object_that_left);
+    tcase_add_test(tc_core, test_copy_is_not_in_the_connection);
+    tcase_add_test(tc_core, test_handle_survives_its_own_destruction);
+    tcase_add_loop_test(tc_core, test_detector_survives_its_own_destruction, 0, 2);
+    tcase_add_loop_test(tc_core, test_trigger_survives_its_callbacks, 0, arraysize(trigger_cases));
+    tcase_add_loop_test(tc_core,
+                        test_trigger_button_survives_its_callbacks,
+                        0,
+                        arraysize(trigger_cases));
     return s;
 }
 

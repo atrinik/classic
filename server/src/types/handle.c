@@ -1,7 +1,7 @@
 /*************************************************************************
  *           Atrinik, a Multiplayer Online Role Playing Game             *
  *                                                                       *
- *   Copyright (C) 2009-2014 Zoey Rose and Atrinik Development Team      *
+ *   Copyright (C) 2009-2026 Zoey Rose and Atrinik Development Team      *
  *                                                                       *
  * Fork from Crossfire (Multiplayer game for X-windows).                 *
  *                                                                       *
@@ -71,7 +71,11 @@ static int apply_func(object *op, object *applier, int aflags) {
         play_sound_map(op->map, CMD_SOUND_EFFECT, "pull.ogg", op->x, op->y, 0, 0);
     }
 
+    tag_t count = op->count;
     connection_trigger(op, op->value);
+    if (!object_reference_matches(op, count)) {
+        return OBJECT_METHOD_OK;
+    }
 
     if (op->stats.exp != 0) {
         op->speed = 1.0 / op->stats.exp;

@@ -52,9 +52,7 @@ void connection_object_add(object *op, mapstruct *map, int connected) {
     }
 
     /* Remove previous connection if any. */
-    if (QUERY_FLAG(op, FLAG_IS_LINKED)) {
-        connection_object_remove(op);
-    }
+    connection_object_remove(op);
 
     SET_FLAG(op, FLAG_IS_LINKED);
     op->path_attuned = connected;
@@ -83,36 +81,34 @@ void connection_object_add(object *op, mapstruct *map, int connected) {
         map->buttons = ol;
         ol->objlink.link = ol2;
     }
+
+    op->connection = ol;
 }
 
 /**
- * Remove a connection.
+ * Remove an object from its connection, if it has one, wherever the object is
+ * now.
  * @param op
- * Object to remove. Must be on a map, and connected.
+ * Object to remove.
  */
 void connection_object_remove(object *op) {
-    objectlink *ol, **ol2, *tmp;
+    /* A copy of a connected object has the flag without being listed. */
+    CLEAR_FLAG(op, FLAG_IS_LINKED);
 
-    if (!op->map) {
+    if (op->connection == NULL) {
         return;
     }
 
-    if (!QUERY_FLAG(op, FLAG_IS_LINKED)) {
-        return;
-    }
-
-    for (ol = op->map->buttons; ol; ol = ol->next) {
-        for (ol2 = &ol->objlink.link; (tmp = *ol2); ol2 = &tmp->next) {
-            if (tmp->objlink.ob == op) {
-                *ol2 = tmp->next;
-                free_objectlink_simple(tmp);
-                CLEAR_FLAG(op, FLAG_IS_LINKED);
-                return;
-            }
+    objectlink *tmp;
+    for (objectlink **ol = &op->connection->objlink.link; (tmp = *ol) != NULL; ol = &tmp->next) {
+        if (tmp->objlink.ob == op) {
+            *ol = tmp->next;
+            free_objectlink_simple(tmp);
+            break;
         }
     }
 
-    CLEAR_FLAG(op, FLAG_IS_LINKED);
+    op->connection = NULL;
 }
 
 /**
@@ -134,15 +130,15 @@ int connection_object_get_value(const object *op) {
 }
 
 /**
- * Return the first objectlink in the objects linked to this one.
+ * Return the connection of the objects linked to this one.
  * @param op
  * Object to get the link for.
  * @param map
  * Map to look at.
  * @return
- * ::objectlink for this object, or NULL.
+ * The connection, or NULL.
  */
-static objectlink *connection_object_links(object *op, mapstruct *map) {
+static objectlink *connection_find(object *op, mapstruct *map) {
     objectlink *ol, *ol2;
 
     HARD_ASSERT(op != NULL);
@@ -152,12 +148,65 @@ static objectlink *connection_object_links(object *op, mapstruct *map) {
         for (ol2 = ol->objlink.link; ol2 != NULL; ol2 = ol2->next) {
             if (OBJECT_VALID(ol2->objlink.ob, ol2->id) &&
                 ol2->objlink.ob->path_attuned == op->path_attuned) {
-                return ol->objlink.link;
+                return ol;
             }
         }
     }
 
     return NULL;
+}
+
+/** An object to trigger. */
+typedef struct connection_member {
+    object *ob;
+    tag_t count;
+} connection_member_t;
+
+/**
+ * List the objects of a connection.
+ *
+ * Triggering an object can run scripts and other objects, which may destroy,
+ * move or reconnect any object of the connection, or remove its map. The links
+ * are therefore not safe to follow while triggering; walk this list and check
+ * each object with connection_member_is_current() instead.
+ * @param connection
+ * The connection.
+ * @param[out] num
+ * Number of objects.
+ * @return
+ * The objects, to be freed by the caller.
+ */
+static connection_member_t *connection_members(const objectlink *connection, size_t *num) {
+    *num = 0;
+    for (const objectlink *ol = connection->objlink.link; ol != NULL; ol = ol->next) {
+        (*num)++;
+    }
+
+    connection_member_t *members = xcalloc(MAX(1, *num), sizeof(*members));
+    size_t i = 0;
+    for (const objectlink *ol = connection->objlink.link; ol != NULL; ol = ol->next) {
+        members[i].ob = ol->objlink.ob;
+        members[i].count = ol->objlink.ob->count;
+        i++;
+    }
+
+    return members;
+}
+
+/**
+ * Check whether a listed object still exists, is on a map and belongs to the
+ * connection.
+ * @param member
+ * The listed object.
+ * @param connection
+ * The connection. Only compared, so it may have been freed.
+ * @return
+ * Whether the object can be triggered.
+ */
+static bool connection_member_is_current(const connection_member_t *member,
+                                         const objectlink *connection) {
+    return object_reference_is_current(member->ob, member->count) && member->ob->map != NULL &&
+           member->ob->connection == connection;
 }
 
 /**
@@ -172,6 +221,7 @@ static objectlink *connection_object_links(object *op, mapstruct *map) {
  * @return
  * If @p button is true, returns new state of the button, otherwise 0
  * is returned.
+ * @warning @p op may have been destroyed when this returns.
  */
 static int64_t connection_trigger_do(object *op, int state, bool button) {
     if (op->map == NULL) {
@@ -179,8 +229,14 @@ static int64_t connection_trigger_do(object *op, int state, bool button) {
     }
 
     int64_t down = 0;
+    tag_t count = op->count;
 
     for (int i = -1; i < TILED_NUM; i++) {
+        /* The objects on the previous map may have taken it off its map. */
+        if (op->map == NULL) {
+            break;
+        }
+
         if (i != -1 && (op->map->tile_path[i] == NULL || !(op->path_repelled & (1 << i)))) {
             continue;
         }
@@ -200,11 +256,23 @@ static int64_t connection_trigger_do(object *op, int state, bool button) {
             }
         }
 
-        for (objectlink *ol = connection_object_links(op, map); ol != NULL; ol = ol->next) {
-            object *tmp = ol->objlink.ob;
+        objectlink *connection = connection_find(op, map);
+        if (connection == NULL) {
+            continue;
+        }
+
+        size_t num;
+        connection_member_t *members = connection_members(connection, &num);
+        for (size_t j = 0; j < num && object_reference_matches(op, count); j++) {
+            if (!connection_member_is_current(&members[j], connection)) {
+                continue;
+            }
+
+            object *tmp = members[j].ob;
 
             if (button) {
-                if (object_trigger_button(tmp, op, state) == OBJECT_METHOD_OK) {
+                if (object_trigger_button(tmp, op, state) == OBJECT_METHOD_OK &&
+                    object_reference_matches(tmp, members[j].count)) {
                     if (tmp->value) {
                         down = 1;
 
@@ -224,12 +292,19 @@ static int64_t connection_trigger_do(object *op, int state, bool button) {
                 }
 
                 if (HAS_EVENT(tmp, EVENT_TRIGGER) &&
-                    trigger_event(EVENT_TRIGGER, tmp, op, NULL, NULL, 0, 0, 0, 0) != 0) {
+                    (trigger_event(EVENT_TRIGGER, tmp, op, NULL, NULL, 0, 0, 0, 0) != 0 ||
+                     !connection_member_is_current(&members[j], connection) ||
+                     !object_reference_matches(op, count))) {
                     continue;
                 }
 
                 object_trigger(tmp, op, state);
             }
+        }
+        free(members);
+
+        if (!object_reference_matches(op, count)) {
+            break;
         }
     }
 
@@ -242,6 +317,7 @@ static int64_t connection_trigger_do(object *op, int state, bool button) {
  * The object.
  * @param state
  * The trigger state.
+ * @warning @p op may have been destroyed when this returns.
  */
 void connection_trigger(object *op, int state) {
     HARD_ASSERT(op != NULL);
@@ -255,14 +331,19 @@ void connection_trigger(object *op, int state) {
  * The button-like object.
  * @param state
  * The trigger state.
+ * @warning @p op may have been destroyed when this returns.
  */
 void connection_trigger_button(object *op, int state) {
     int64_t old_state, down;
 
     HARD_ASSERT(op != NULL);
 
+    tag_t count = op->count;
     old_state = op->value;
     down = connection_trigger_do(op, state, true);
+    if (!object_reference_matches(op, count)) {
+        return;
+    }
 
     if (down) {
         op->value = down;
@@ -270,6 +351,9 @@ void connection_trigger_button(object *op, int state) {
 
     if (op->value != old_state) {
         connection_trigger(op, op->value);
+        if (!object_reference_matches(op, count)) {
+            return;
+        }
     }
 
     if (op->value && QUERY_FLAG(op, FLAG_CONNECT_RESET)) {
