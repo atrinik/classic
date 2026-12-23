@@ -751,30 +751,42 @@ void socket_command_player_status(uint8_t *data, size_t len, size_t pos) {
     WIDGET_REDRAW_ALL(ACTIVE_EFFECTS_ID);
 }
 
+/** @copydoc socket_command_struct::handle_func */
 void socket_command_celestial(uint8_t *data, size_t len, size_t pos) {
+    /* The decoder reads the payload on its own, so its verdict is handed to the
+     * dispatcher's reader: the whole payload is consumed, or it is malformed. */
+    packet_reader_t reader;
+    packet_reader_init_at(&reader, data, len, pos);
     if (pos > len || !client_celestial_apply(data + pos, len - pos)) {
         if (pos > len || client_celestial_take_reconnect()) {
             LOG(ERROR, "Rejected a malformed celestial packet; reconnecting.");
+            packet_reader_set_error(&reader, PACKET_ERROR_INVALID_ENCODING);
             client_socket_close(&csocket);
             return;
         }
         LOG(PACKET, "Rejected stale celestial packet.");
     }
+    (void)packet_reader_skip(&reader, packet_reader_remaining(&reader));
 }
 
 /** @copydoc socket_command_struct::handle_func */
 void socket_command_celestial_structure(uint8_t *data, size_t len, size_t pos) {
+    /* As for CELESTIAL, the dispatcher's reader takes the decoder's verdict. */
+    packet_reader_t reader;
+    packet_reader_init_at(&reader, data, len, pos);
     int wire_width = MAP_LOOK_TO_WIRE_SIZE(setting_get_int(OPT_CAT_MAP, OPT_MAP_WIDTH));
     int wire_height = MAP_LOOK_TO_WIRE_SIZE(setting_get_int(OPT_CAT_MAP, OPT_MAP_HEIGHT));
     if (pos > len ||
         !client_celestial_apply_structure(data + pos, len - pos, wire_width, wire_height)) {
         if (pos > len || client_celestial_take_reconnect()) {
             LOG(ERROR, "Rejected an undecodable celestial structure packet; reconnecting.");
+            packet_reader_set_error(&reader, PACKET_ERROR_INVALID_ENCODING);
             client_socket_close(&csocket);
             return;
         }
         LOG(PACKET, "Rejected stale celestial structure packet.");
     }
+    (void)packet_reader_skip(&reader, packet_reader_remaining(&reader));
 }
 
 /**
@@ -2119,6 +2131,8 @@ void socket_command_control(uint8_t *data, size_t len, size_t pos) {
 
     if (type == CMD_CONTROL_PLAYER && sub_type == CMD_CONTROL_PLAYER_TELEPORT) {
         SDL_RaiseWindow(ScreenWindow);
+        /* The server forwards the whole request; its destination is not needed here. */
+        (void)packet_reader_skip(&reader, packet_reader_remaining(&reader));
     }
 }
 
