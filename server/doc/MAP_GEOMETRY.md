@@ -1,8 +1,19 @@
 # Map geometry for the area around the player
 
-Status: design. Nothing here is implemented. The wire layouts below are the
-contract for a client's author once the design is accepted. Sections marked
-**Open** wait for the maintainer.
+Status: accepted design, 2026-12-23. Nothing here is implemented yet. The wire layouts
+below are the contract for a client's author; a change to them during implementation
+is made here first.
+
+## Decisions by the maintainer
+
+| Question | Decision, 2026-12-23 |
+| --- | --- |
+| What hides creatures, players and items | A circle around the player **and** walls, decided by the server |
+| How much geometry | All of it in the area, also of rooms not yet visited; the client keeps unexplored dungeon rooms dark |
+| Fixed things one can use | Stairs, ladders and portals are part of the geometry. Chests, levers and switches are not |
+| A door or wall that changes out of sight | Shows as last seen, or as authored, until it comes into sight |
+| Invisible fixed room lights | Included, with place, strength and colour |
+| Largest distance | 64 tiles |
 
 ## Problem
 
@@ -118,24 +129,25 @@ not listed, including any type added later, stays out.
 | `MISC_OBJECT` | Trees, rocks, furniture, carpets, candles | about 150,000 |
 | `LIGHT_APPLY`, `LIGHT_SOURCE` | Wall torches, lamps one can see | about 2,200 |
 | `DOOR`, `GATE` | Doors, gates, grates | about 1,300 |
+| `EXIT` | Stairs, ladders, portals one can see | about 800 |
 | `SIGN`, `HOLY_ALTAR`, `SAVEBED` | Signs, altars, beds | about 370 |
 
-Fixed objects that do something are the first open choice: stairs, ladders and
-portals (`EXIT`, about 800), chests and other fixed containers (about 1,700),
-levers and switches (about 50). **Open.**
+Chests and other fixed containers (about 1,700) and levers and switches (about 50)
+are left out by decision and appear through MAP2.
 
 *Room light.* Most authored light has no lamp to see: about 4,700 invisible
-`LIGHT_SOURCE` objects in 396 maps, 244 of which have no visible lamp at all.
-Without them such rooms are dark outside the MAP2 window and brighten when it
-reaches them. CLIENT_LIGHTING.md lets a hidden source be known only coarsely. The
-proposal is an exception for authored, fixed ones: a piece lists their place,
-strength and colour, but nothing else about them. **Open.** If the answer is no, the
-list stays empty and the uneven light remains a known limit.
+`LIGHT_SOURCE` objects in 396 maps, 244 of which have no visible lamp at all. Without
+them such rooms would be dark outside the MAP2 window and brighten when it reaches
+them. A piece therefore lists their place, strength and colour, and nothing else about
+them. This is a decided exception to the rule of CLIENT_LIGHTING.md that a source out of
+sight is known only coarsely. It covers objects of that type written in the map file,
+not creatures, carried or script-made lights, or any other invisible object that glows.
 
-Each layer and sub-layer of a tile keeps one object. Going down from the top,
-invisible objects, creatures and things that can be picked up are passed over. The
-first other object decides: it is included if it passes the rules, and otherwise
-the place stays empty, so that no wall is drawn where a hole covers it.
+Each layer and sub-layer of a tile keeps one object. Going from the last in the map
+file to the first, which is the order MAP2 shows them in, invisible objects,
+creatures and things that can be picked up are passed over. The first other object
+decides: it is included if it passes the rules, and otherwise the place stays empty,
+so that no wall is drawn where a hole covers it.
 
 A piece never says:
 
@@ -178,10 +190,7 @@ from pointing it out.
   1.5 ms. Every map is read at most once per server run, so the whole world costs
   about 0.6 s and 2 MB in total.
 
-### Distance
-
-The corner of the widest view is about 52 tiles away. **Open:** whether the
-server should allow 64 tiles, which covers it with a margin.
+The corner of the widest view is about 52 tiles away, so 64 covers it with a margin.
 
 ## Protocol
 
@@ -220,10 +229,11 @@ First byte: action.
 | 1, get | `uint8` count 1..32, then `uint32` ids | Asks for pieces by the ids of the last `MAP_AREA` |
 
 "Set" is accepted while playing and may be repeated, for example when the player
-zooms out. Every id asked for gets exactly one `MAP_PIECE`, in the order asked; an
+zooms out. Every id asked for gets exactly one `MAP_PIECE`; an
 id already waiting is not queued twice and gets one answer. The answer has status 1
 if the id is not in the area when its turn comes, which is no fault: the area may
-have changed while the request was on its way. At most 256 ids wait per player; ids
+have changed while the request was on its way. At most 256 ids wait per player and
+are answered in the order asked. Distance 0 answers all waiting ones with status 1. Ids
 beyond that get status 1 at once, and may be asked for again. A malformed payload is
 logged and ignored, like other malformed game commands. As for them, sending the
 command before the player is in the game ends the connection.
@@ -256,7 +266,8 @@ After a MAP packet of type 2 and until the next `MAP_AREA`, a client can keep us
 the old list by shifting it. In old coordinates the new map's origin is the player's
 old tile plus the packet's x and y offsets minus the player's new tile; subtract it
 from every x and y. Subtract the packet's depth offset from every level and drop
-entries outside -6..6. After type 1 the old list is void. The server sends a list
+entries outside -6..6. After type 1 the old list and everything last seen
+are void. The server sends a list
 for every such change, even an empty one.
 
 ### Server to client: `MAP_PIECE`
@@ -312,20 +323,22 @@ the same name.
 | 2 | roof |
 | 4 | drawn twice (MAP2 "double") |
 | 8 | shown only from some sides: the client applies the viewer rule below |
-| 16..128 | reserved, zero |
+| 16 | exit |
+| 32..128 | reserved, zero |
 
-A multi-part object carries its picture on part 0 only, which is always in the
-piece of the map that holds it. Its other parts are present with face 0, except
-those that fall on a neighbouring map, which are left out. The part byte holds the
-shape in its high and the part number in its low four bits. Parts are numbered row
-by row, x fastest, so part `n` of a shape `w` wide lies at `(n mod w, n div w)` from
-part 0:
+A multi-part object carries its picture on its head only: the lowest part number it
+has, normally 0. The head is always in the piece of the map that holds the object.
+Its other parts are present with face 0, except those that fall on a neighbouring
+map, which are left out. The part byte holds the shape in its high and the part
+number in its low four bits. Parts are numbered row by row, x fastest, so part `n`
+of a shape `w` wide lies at `(n mod w, n div w)` from part 0:
 
 | Shape | 1 | 2 | 3 | 4 | 5 | 6 | 15 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Tiles, x × y | 1 × 2 | 2 × 1 | 2 × 2 | 2 × 3 | 3 × 2 | 3 × 3 | 4 × 4 |
 
-Shapes 7 to 14 are unused. A few pillars use only some part numbers of their shape.
+Shapes 7 to 14 are unused. Two pillar ruins use only some part
+numbers of theirs: 1, 3, 5 of shape 4, and 3, 4, 5 of shape 5. Their head is not part 0.
 
 *Shown only from some sides.* Wall hangings are drawn only while the viewer stands
 on the right side of them. The server decides this for MAP2
@@ -371,15 +384,21 @@ they make the authored piece correct.
    drops everything else MAP2 had put there: creatures, items, effects, and entries
    on the other layers. There it shows the piece again. The same holds for a tile that
    leaves the MAP2 window.
-4. **A hard clear forgets.** The client drops everything last seen on the tile and
+4. **Fog 1 withholds.** A record with fog 1 describes a tile not seen into, for
+   example a room under its roof. Entries it carries win as usual. A layer it clears
+   or does not list is withheld, not absent: the client keeps what it last saw in
+   sight on layers 1, 2 and 5 and shows the piece on the others.
+5. **A hard clear forgets.** The client drops everything last seen on the tile and
    shows the piece. MAP2 sends it for tiles cut away by the camera, where the piece
-   is right. It also sends it for a tile in sight that has become completely empty,
-   so a removed floor or wall that leaves nothing at all still shows as authored.
-   This is a known limit.
-5. **One picture per object.** MAP2 carries a multi-part picture on the first part
-   the viewer sees, a piece on part 0. Entries with the same shape and picture
-   whose parts give the same position for part 0 are one object.
-6. **Explored tiles** are those MAP2 has shown live. Nothing in this protocol says
+   is right. Two other cases are known limits: on levels below the player every loss of
+   sight is a hard clear, so an opened door there shows as authored again; and a tile in
+   sight that has become completely empty gets one too, so a removed floor or wall that
+   leaves nothing at all still shows.
+6. **One picture per object.** MAP2 carries a multi-part picture on the first part
+   the viewer sees, a piece on the head. Entries with the same shape and picture
+   whose part numbers give the same position for part 0, whether or not the object has
+   that part, are one object.
+7. **Explored tiles** are those MAP2 has shown live. Nothing in this protocol says
    which other tiles the player should not see yet; keeping unexplored rooms dark
    and hiding levels above a covered player is the client's presentation.
 
@@ -410,10 +429,11 @@ from `CELESTIAL_STRUCTURE` only bits 0..14. Their other bits describe the edge o
 viewer's window: MAP2 closes every face towards a tile that is not in view. Used here
 they would bring back shadows that move with each step.
 
-Within a map light crosses freely between tiles, except where occluders stop it, and
-upwards where structure bit 16 is clear. Between two maps light crosses only when
-both sides say so and their slots are equal. A map marked "linked above" whose upper
-map is not in the area has no sky.
+Within a map light crosses freely between tiles, except where occluders stop it.
+Between two maps light crosses only when both sides say so and their slots are
+equal. Between a tile and the one above it, bit 16 of the lower tile's structure
+must also be set, in either direction. A map marked "linked above" whose upper map
+is not in the area has no sky.
 
 A lamp a player put out far away still shines in the client until somebody sees
 it. This is the same choice as for doors.
@@ -519,8 +539,17 @@ own design.
 
 ## Pull requests
 
-1. **Store and format.** Builder, encoder, decoder for tests, all-maps check,
-   measurement in the content benchmark. No protocol, no change for players.
+1. **Store and format.** No protocol and no change for players.
+   - Reading a map header, deriving its links, and the structure and base light of a
+     tile are separated from registered, loaded maps, without changing what they give.
+   - `map_geometry.c`: reading a map's objects without side effects, the rules, encoder,
+     compression, digest and store, with the one function that says whether an object is
+     geometry.
+   - The unit fixtures, the check over every map, a decoder for the tests, and the
+     measurement, as an offline mode beside the content benchmark.
+   - Done when every map of the content release passes the check, the desktop client's
+     packets on the walking route are unchanged, and the sizes and times above are
+     replaced by the real ones.
 2. **Protocol.** Capability bit, commands, area, limits, celestial slots, setting
    and metrics. After its release the web client can use it.
 3. **Step 4**, with a design of its own first.

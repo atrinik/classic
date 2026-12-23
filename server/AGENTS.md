@@ -100,8 +100,8 @@
   separate from camera structure and no visual change may disclose hidden
   gameplay state or radiance source identity.
 - [`doc/MAP_GEOMETRY.md`](doc/MAP_GEOMETRY.md) is the design for offering the
-  authored geometry around a player to clients that ask for it. It is not
-  implemented yet; the desktop client and MAP2 stay as they are.
+  authored geometry around a player to clients that ask for it. It is accepted but not
+  implemented; the desktop client and MAP2 stay as they are.
 
 ## Validation and release
 
