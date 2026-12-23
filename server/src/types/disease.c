@@ -48,6 +48,9 @@
 #include <metrics.h>
 #include <player.h>
 
+/** The least percentage of its speed that a worsening disease leaves a victim. */
+#define DISEASE_SPEED_MIN 10
+
 /**
  * Check if victim is susceptible to disease.
  *
@@ -259,7 +262,11 @@ static void disease_do_symptoms(object *op) {
         symptom->stats.sp *= scale;
         symptom->stats.food = scale * op->last_eat;
         symptom->stats.maxsp *= scale;
-        symptom->last_sp *= scale;
+        /* This is the percentage of speed that is left, so it shrinks as the
+         * disease gets worse, but never so far that the victim cannot move. */
+        if (symptom->last_sp > DISEASE_SPEED_MIN) {
+            symptom->last_sp = MAX(DISEASE_SPEED_MIN, symptom->last_sp / scale);
+        }
         symptom->stats.exp = 0;
         symptom->stats.hp *= scale;
         FREE_AND_COPY_HASH(symptom->msg, op->msg);
@@ -465,6 +472,29 @@ void disease_physically_infect(object *op, object *hitter) {
 }
 
 /**
+ * Give a player who cast the cure experience for a disease.
+ *
+ * Potions and scrolls, monsters and priests earn nothing.
+ *
+ * @param caster
+ * What cured the disease; can be NULL.
+ * @param disease
+ * The disease.
+ */
+static void disease_cure_reward(object *caster, object *disease) {
+    if (caster == NULL || caster->type != PLAYER) {
+        return;
+    }
+
+    object *skill = CONTR(caster)->skill_ptr[SK_WIZARDRY_SPELLS];
+    if (skill == NULL) {
+        return;
+    }
+
+    add_exp(caster, calc_skill_exp(caster, disease, skill->level), SK_WIZARDRY_SPELLS, 0);
+}
+
+/**
  * Do the cure disease stuff, from the spell "cure disease".
  *
  * @param op
@@ -521,6 +551,7 @@ bool disease_cure(object *op, object *caster) {
                              tmp->name);
         }
 
+        disease_cure_reward(caster, tmp);
         disease_remove_symptoms(tmp);
         object_remove(tmp, 0);
         object_destroy(tmp);

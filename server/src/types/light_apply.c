@@ -101,6 +101,12 @@ static int apply_func(object *op, object *applier, int aflags) {
             return OBJECT_METHOD_OK;
         }
     } else if (op->last_sp != 0) {
+        if (op->last_eat != 0 && op->stats.food <= 0) {
+            draw_info_format(COLOR_WHITE, applier, "The %s is empty and needs a refill.", name);
+            free(name);
+            return OBJECT_METHOD_OK;
+        }
+
         op = object_stack_get_reinsert(op, 1);
 
         draw_info_format(COLOR_WHITE, applier, "You light the %s.", name);

@@ -46,7 +46,8 @@
 static void common_object_process_changing(object *op) {
     object *tmp, *env;
 
-    if (op->stats.food-- > 0) {
+    if (op->stats.food > 0) {
+        op->stats.food--;
         return;
     }
 

@@ -12,20 +12,17 @@
 	</tr>	<tr>
 		<td>
 @ref page_type_16
-		</td><td>		This poses a penalty to spell regeneration speed, for wearing the
-		armour. The bigger the spellpoint penalty, the worse.</td>
+		</td><td>		No longer used: armour does not slow down mana regeneration.</td>
 	</tr>
 	<tr>
 		<td>
 @ref page_type_99
-		</td><td>		This poses a penalty to spell regeneration speed, for wearing the
-		boots. The higher the spellpoint penalty, the worse.</td>
+		</td><td>		No longer used: armour does not slow down mana regeneration.</td>
 	</tr>
 	<tr>
 		<td>
 @ref page_type_34
-		</td><td>		This poses a penalty to spell regeneration speed, for wearing the
-		helmet. The higher the spellpoint penalty, the worse.</td>
+		</td><td>		No longer used: armour does not slow down mana regeneration.</td>
 	</tr>
 	<tr>
 		<td>
@@ -50,12 +47,9 @@
 	<tr>
 		<td>
 @ref page_type_81
-		</td><td>		Size of an area around the spawn point where the mob should be
-		placed randomly. If this value is set to 0, spawn point will find
-		no free place. If set to 1, it tests the space where the spawn
-		point itself is. Increasing the value will start a search around
-		the spot, starting in the south. value 2 searches spot 0, -1,
-		value 3 spot 1, -1, 4 = 0, -1, etc.</td>
+		</td><td>		How many squares to try for the monster, nearest first. 1 is only
+		the spawn point itself, 9 also the squares around it. With 0 the
+		monster never appears.</td>
 	</tr>
 	<tr>
 		<td>

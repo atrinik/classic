@@ -128,6 +128,41 @@ static int ranged_fire_func(object *op, object *shooter, int dir, double *delay)
     return OBJECT_METHOD_OK;
 }
 
+/**
+ * Stop a missile. One that returns goes back to the player who shot it, if it
+ * did not break and the player is still near.
+ *
+ * @copydoc object_methods_t::projectile_stop_func
+ */
+static object *projectile_stop_func(object *op, int reason) {
+    HARD_ASSERT(op != NULL);
+
+    object *owner = NULL;
+    tag_t owner_count = 0;
+    if (reason != OBJECT_PROJECTILE_PICKUP && QUERY_FLAG(op, FLAG_STAND_STILL) &&
+        !DBL_EQUAL(op->speed, 0.0)) {
+        owner = object_owner(op);
+        owner_count = owner != NULL ? owner->count : 0;
+    }
+
+    uint64_t reclamation = object_reclamation_epoch();
+    op = common_object_projectile_stop_missile(op, reason);
+    if (op == NULL || owner == NULL || !object_reclamation_is_current(reclamation) ||
+        !object_reference_is_current(owner, owner_count) || owner->type != PLAYER) {
+        return op;
+    }
+
+    /* A missile that hit is inside its victim or the victim's corpse. */
+    if (!on_same_map(object_get_env(op), owner) || !object_can_pick(owner, op)) {
+        return op;
+    }
+
+    player_catch_missile(owner, op);
+
+    /* The missile may have joined others by now. */
+    return NULL;
+}
+
 /** @copydoc object_methods_t::process_treasure_func */
 static int process_treasure_func(object *op,
                                  object **ret,
@@ -162,7 +197,7 @@ static int process_treasure_func(object *op,
 OBJECT_TYPE_INIT_DEFINE(arrow) {
     OBJECT_METHODS(ARROW)->apply_func = object_apply_item;
     OBJECT_METHODS(ARROW)->ranged_fire_func = ranged_fire_func;
-    OBJECT_METHODS(ARROW)->projectile_stop_func = common_object_projectile_stop_missile;
+    OBJECT_METHODS(ARROW)->projectile_stop_func = projectile_stop_func;
     OBJECT_METHODS(ARROW)->process_func = common_object_projectile_process;
     OBJECT_METHODS(ARROW)->projectile_move_func = common_object_projectile_move;
     OBJECT_METHODS(ARROW)->projectile_fire_func = common_object_projectile_fire_missile;
