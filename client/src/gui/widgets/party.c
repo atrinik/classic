@@ -226,13 +226,15 @@ void socket_command_party(uint8_t *data, size_t len, size_t pos) {
 
         /* Update list of party members. */
 
-        if (list_contents != CMD_PARTY_WHO) {
-            return;
-        }
-
+        /* The packet is read even when the member list is not shown: the
+         * dispatcher reports unread bytes as malformed. */
         packet_reader_read_string(&reader, name, sizeof(name));
         hp = packet_reader_read_uint8(&reader);
         sp = packet_reader_read_uint8(&reader);
+
+        if (list_contents != CMD_PARTY_WHO) {
+            return;
+        }
 
         PARTY_STAT_BAR();
         cur_widget[PARTY_ID]->redraw = 1;
@@ -254,11 +256,12 @@ void socket_command_party(uint8_t *data, size_t len, size_t pos) {
 
         /* Remove member from the list of party members. */
 
+        packet_reader_read_string(&reader, name, sizeof(name));
+
         if (list_contents != CMD_PARTY_WHO) {
             return;
         }
 
-        packet_reader_read_string(&reader, name, sizeof(name));
         cur_widget[PARTY_ID]->redraw = 1;
 
         for (row = 0; row < list_party->rows; row++) {
