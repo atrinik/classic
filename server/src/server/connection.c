@@ -232,8 +232,9 @@ static int64_t connection_trigger_do(object *op, int state, bool button) {
     tag_t count = op->count;
 
     for (int i = -1; i < TILED_NUM; i++) {
-        /* The objects on the previous map may have taken it off its map. */
-        if (op->map == NULL) {
+        /* The objects on the previous map may have destroyed it or taken it off
+         * its map, which may then be gone although op->map is still set. */
+        if (i != -1 && (!object_reference_is_current(op, count) || op->map == NULL)) {
             break;
         }
 
@@ -302,10 +303,6 @@ static int64_t connection_trigger_do(object *op, int state, bool button) {
             }
         }
         free(members);
-
-        if (!object_reference_matches(op, count)) {
-            break;
-        }
     }
 
     return down;
@@ -341,7 +338,7 @@ void connection_trigger_button(object *op, int state) {
     tag_t count = op->count;
     old_state = op->value;
     down = connection_trigger_do(op, state, true);
-    if (!object_reference_matches(op, count)) {
+    if (!object_reference_is_current(op, count)) {
         return;
     }
 

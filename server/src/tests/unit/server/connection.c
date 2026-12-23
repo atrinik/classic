@@ -19,6 +19,7 @@
 #include <map.h>
 #include <object.h>
 #include <object_methods.h>
+#include <plugin.h>
 
 static object *linked_object(mapstruct *map, int x, int connected) {
     object *op = arch_get("empty_archetype");
@@ -189,6 +190,10 @@ typedef enum trigger_action {
     ACTION_PICK_UP_NEXT,
     ACTION_DESTROY_CAUSE,
     ACTION_DELETE_MAP,
+    ACTION_REMOVE_CAUSE_DELETE_MAP,
+    ACTION_PRESS_THEN_DESTROY_CAUSE,
+    ACTION_SCRIPT_DESTROYS_SELF,
+    ACTION_SCRIPT_DESTROYS_CAUSE,
 } trigger_action_t;
 
 static struct {
@@ -238,12 +243,39 @@ static int record_trigger(object *op, object *cause, int state) {
         case ACTION_DELETE_MAP:
             delete_map(trigger.map);
             break;
+        case ACTION_REMOVE_CAUSE_DELETE_MAP:
+            object_remove(trigger.cause, 0);
+            delete_map(trigger.map);
+            break;
+        case ACTION_PRESS_THEN_DESTROY_CAUSE:
+            destroy(trigger.cause);
+            break;
+        case ACTION_SCRIPT_DESTROYS_SELF:
+        case ACTION_SCRIPT_DESTROYS_CAUSE:
+            /* Done by the script, before the object is triggered. */
+            break;
     }
     return OBJECT_METHOD_OK;
 }
 
 static int record_trigger_button(object *op, object *cause, int state) {
+    if (trigger.action == ACTION_PRESS_THEN_DESTROY_CAUSE) {
+        /* Pressed, so that the button goes on to trigger the connection. */
+        op->value = 1;
+        return OBJECT_METHOD_OK;
+    }
     return record_trigger(op, cause, state);
+}
+
+/** Have a script handle the trigger event of an object. */
+static void add_trigger_script(object *op, const char *mode) {
+    object *event = object_get();
+    event->type = EVENT_OBJECT;
+    event->sub_type = EVENT_TRIGGER;
+    FREE_AND_COPY_HASH(event->name, "Python");
+    FREE_AND_COPY_HASH(event->race, "events/python_unit_connection.py");
+    FREE_AND_COPY_HASH(event->slaying, mode);
+    object_insert_into(event, op, INS_NO_MERGE);
 }
 
 /**
@@ -273,6 +305,19 @@ static void run_trigger(trigger_action_t action, bool button, const char *expect
     trigger.cause = cause;
     trigger.holder = holder;
     trigger.map = map;
+    /* Go on to the other maps too, if the cause is still there to ask. */
+    FREE_AND_COPY_HASH(map->tile_path[0], "/tests/connection-tile");
+    if (action == ACTION_REMOVE_CAUSE_DELETE_MAP) {
+        cause->path_repelled = 1;
+    }
+    if (action == ACTION_SCRIPT_DESTROYS_SELF || action == ACTION_SCRIPT_DESTROYS_CAUSE) {
+        const char *mode =
+            action == ACTION_SCRIPT_DESTROYS_SELF ? "destroy_member" : "destroy_cause";
+        FREE_AND_COPY_HASH(map->path, "/python/connection-fixture");
+        init_plugins();
+        add_trigger_script(cause, mode);
+        add_trigger_script(self, mode);
+    }
 
     if (button) {
         connection_trigger_button(cause, 1);
@@ -293,7 +338,54 @@ static void run_trigger(trigger_action_t action, bool button, const char *expect
     }
     *methods = saved;
     ck_assert_str_eq(seen, expected);
+    if (action == ACTION_REMOVE_CAUSE_DELETE_MAP) {
+        ck_assert(!QUERY_FLAG(cause, FLAG_IS_LINKED));
+        ck_assert_ptr_null(cause->connection);
+    }
 }
+
+START_TEST(test_trigger_script_may_destroy) {
+    run_trigger(_i == 0 ? ACTION_SCRIPT_DESTROYS_SELF : ACTION_SCRIPT_DESTROYS_CAUSE,
+                false,
+                _i == 0 ? "nlc" : "");
+}
+END_TEST
+
+START_TEST(test_pressed_button_survives_its_own_destruction) {
+    run_trigger(ACTION_PRESS_THEN_DESTROY_CAUSE, true, "s");
+    ck_assert(OBJECT_FREE(trigger.cause));
+}
+END_TEST
+
+START_TEST(test_trigger_reaches_the_neighbouring_map) {
+    object_methods_t *methods = OBJECT_METHODS(TYPE_HANDLE);
+    object_methods_t saved = *methods;
+    methods->trigger_func = record_trigger;
+    mapstruct *map = get_empty_map(8, 8);
+    mapstruct *neighbour = get_empty_map(8, 8);
+    FREE_AND_COPY_HASH(neighbour->path, "/tests/connection-neighbour");
+    FREE_AND_COPY_HASH(map->tile_path[2], "/tests/connection-neighbour");
+    object *far = linked_object(neighbour, 1, 5);
+    object *near = linked_object(map, 1, 5);
+    object *cause = linked_object(map, 2, 5);
+    far->type = near->type = TYPE_HANDLE;
+    cause->path_repelled = 1 << 2;
+
+    memset(&trigger, 0, sizeof(trigger));
+    trigger.cause = cause;
+    /* The second time the object that started it goes before its map is left. */
+    trigger.action = _i == 0 ? ACTION_NONE : ACTION_DESTROY_CAUSE;
+    trigger.self = near;
+    connection_trigger(cause, 1);
+    *methods = saved;
+
+    ck_assert_uint_eq(trigger.seen_num, _i == 0 ? 2 : 1);
+    ck_assert_ptr_eq(trigger.seen[0], near);
+    if (_i == 0) {
+        ck_assert_ptr_eq(trigger.seen[1], far);
+    }
+}
+END_TEST
 
 static const struct {
     trigger_action_t action;
@@ -308,6 +400,7 @@ static const struct {
     {ACTION_PICK_UP_NEXT, "slc"},
     {ACTION_DESTROY_CAUSE, "s"},
     {ACTION_DELETE_MAP, "s"},
+    {ACTION_REMOVE_CAUSE_DELETE_MAP, "s"},
 };
 
 START_TEST(test_trigger_survives_its_callbacks) {
@@ -390,12 +483,11 @@ START_TEST(test_copy_is_not_in_the_connection) {
     check_members(map, 5, (object *const[]){op}, 1);
 
     /* Overwriting a connected object must not hide its link. */
-    object *plain = arch_get("empty_archetype");
-    object_copy(op, plain, false);
+    object_copy(op, &op->arch->clone, false);
+    CLEAR_FLAG(op, FLAG_REMOVED);
     ck_assert(!QUERY_FLAG(op, FLAG_IS_LINKED));
     destroy(op);
     check_members(map, 5, NULL, 0);
-    object_destroy(plain);
 }
 END_TEST
 
@@ -413,6 +505,9 @@ static Suite *suite(void) {
     tcase_add_test(tc_core, test_destroy_in_an_inventory_unlinks);
     tcase_add_test(tc_core, test_add_on_another_map_leaves_the_first);
     tcase_add_test(tc_core, test_map_teardown_unlinks_an_object_that_left);
+    tcase_add_loop_test(tc_core, test_trigger_script_may_destroy, 0, 2);
+    tcase_add_test(tc_core, test_pressed_button_survives_its_own_destruction);
+    tcase_add_loop_test(tc_core, test_trigger_reaches_the_neighbouring_map, 0, 2);
     tcase_add_test(tc_core, test_copy_is_not_in_the_connection);
     tcase_add_test(tc_core, test_handle_survives_its_own_destruction);
     tcase_add_loop_test(tc_core, test_detector_survives_its_own_destruction, 0, 2);

@@ -190,6 +190,7 @@ struct obj {
     /**
      * The connection whose list holds this object, or NULL. It belongs to the
      * map the object was connected on, which need not be the map it is on now.
+     * FLAG_IS_LINKED can differ: object_copy() copies that flag.
      * Never copied or serialized; only connection.c and links.c change it.
      */
     struct oblnk *connection;
