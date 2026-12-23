@@ -25,6 +25,7 @@
 #include <toolkit/celestial_model.h>
 #include <toolkit/datetime.h>
 #include <toolkit/packet.h>
+#include <toolkit/path.h>
 
 /** Where a linked map lies, by TILED_xxx: -1 before, 0 level with, 1 behind. */
 static const int8_t link_x[TILED_NUM] = {0, 1, 0, -1, 1, 1, -1, -1, 0, 0};
@@ -127,8 +128,12 @@ bool map_area_collect(const char *path, int distance, map_area_place_t *places, 
 /** Whether a running map stands for a map file of the content. Checked before
  * its path reaches the store, which keeps every path it was asked for. */
 static bool map_is_authored(const mapstruct *map) {
-    return !MAP_UNIQUE(map) && !map->generated && strncmp(map->path, "/random/", 8) != 0 &&
-           strncmp(map->path, "/python-maps/", 13) != 0;
+    if (MAP_UNIQUE(map) || strncmp(map->path, "/random/", 8) == 0 ||
+        strncmp(map->path, "/python-maps/", 13) == 0) {
+        return false;
+    }
+    /* The server makes maps up beyond the last map file. */
+    return map_geometry_find(map->path) != NULL || path_exists(create_pathname(map->path));
 }
 
 void map_area_prepare(socket_struct *cs, const mapstruct *map, bool map_changed) {
@@ -138,7 +143,7 @@ void map_area_prepare(socket_struct *cs, const mapstruct *map, bool map_changed)
     }
     map_area_discard(cs);
     area->stale |= map_changed;
-    if (!area->stale) {
+    if (!area->stale || !settings.map_area) {
         return;
     }
     static map_area_place_t places[MAP_AREA_MAPS_MAX];

@@ -759,6 +759,47 @@ START_TEST(test_light_of_the_area_comes_first) {
 }
 END_TEST
 
+START_TEST(test_answers_in_a_tick_are_counted) {
+    write_grid(1, 8);
+    object *pl = enter("/grid/m_1_1");
+    socket_struct *cs = CONTR(pl)->cs;
+    set(pl, 64);
+    tick(pl);
+    socket_buffer_clear(cs);
+    uint32_t ids[MAP_AREA_REQUEST_MAX];
+    for (uint32_t round = 0; round < 2; round++) {
+        for (uint32_t i = 0; i < arraysize(ids); i++) {
+            ids[i] = round * 100 + i;
+        }
+        get(pl, ids, round == 0 ? arraysize(ids) : 8);
+    }
+    map_area_service(cs);
+    ck_assert_uint_eq(sent_commands(pl).count, MAP_AREA_TICK_ANSWERS);
+    socket_buffer_clear(cs);
+    map_area_service(cs);
+    ck_assert_uint_eq(sent_commands(pl).count, 8);
+}
+END_TEST
+
+/** MAP2 may go out without an area made ready, after a celestial command. */
+START_TEST(test_unprepared_map_packet_is_made_up_for) {
+    write_grid(2, 8);
+    object *pl = enter("/grid/m_1_1");
+    set(pl, 64);
+    ck_assert(object_enter_map(pl, NULL, ready_map_name("/grid/m_2_1", NULL, 0), 1, 1, true));
+    sent_t sent = tick(pl);
+    ck_assert_ptr_nonnull(find(&sent, CLIENT_CMD_MAP_AREA));
+    ck_assert_uint_ne(CONTR(pl)->map_update_cmd, MAP_UPDATE_CMD_SAME);
+    socket_buffer_clear(CONTR(pl)->cs);
+    draw_client_map2(pl);
+    sent = sent_commands(pl);
+    ck_assert_ptr_nonnull(find(&sent, CLIENT_CMD_MAP));
+    ck_assert_ptr_null(find(&sent, CLIENT_CMD_MAP_AREA));
+    sent = tick(pl);
+    ck_assert_ptr_nonnull(find(&sent, CLIENT_CMD_MAP_AREA));
+}
+END_TEST
+
 START_TEST(test_operator_can_withdraw_it) {
     write_grid(1, 8);
     object *pl = enter("/grid/m_1_1");
@@ -806,6 +847,8 @@ static Suite *suite(void) {
     tcase_add_test(tc_core, test_light_of_the_area_comes_first);
     tcase_add_test(tc_core, test_connections_are_separate);
     tcase_add_test(tc_core, test_players_share_the_reads_and_may_leave);
+    tcase_add_test(tc_core, test_answers_in_a_tick_are_counted);
+    tcase_add_test(tc_core, test_unprepared_map_packet_is_made_up_for);
     tcase_add_test(tc_core, test_operator_can_withdraw_it);
     return s;
 }

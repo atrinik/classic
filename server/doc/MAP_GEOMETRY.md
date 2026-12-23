@@ -191,9 +191,9 @@ from pointing it out.
   1 to 10. Three maps in the world have links that contradict each other, so another
   order could put them elsewhere.
 - Only maps that come from the map files are offered. Private copies
-  (apartments), generated maps and maps created by scripts are not: inside one,
-  the area is empty and the client uses MAP2 alone, as today. Such maps are
-  small. An ordinary map that links to nothing is an area of one.
+  (apartments), generated maps, maps created by scripts and the empty ones the server
+  makes up beyond the edge of the authored world are not: inside one, the area is
+  empty and the client uses MAP2 alone, as today. An ordinary map that links to nothing is an area of one.
 - At most 256 maps are offered; the area ends there. The largest in the world has 145.
 - Only maps of celestial schema 1 are offered. All current maps are.
 - A map whose encoded piece does not fit in one packet is not offered.
@@ -204,7 +204,7 @@ from pointing it out.
   name a map, a position or a level.
 - It can ask only for pieces the server has offered it.
 - The server sends one player at most 16 KiB of pieces per tick, whatever is
-  asked, in at most 32 answers. A larger piece goes alone in its tick. Pieces also wait while 16 KiB or more
+  asked, and answers at most 32 waiting ids. A larger piece goes alone in its tick. Pieces also wait while 16 KiB or more
   of earlier packets have not left the server, so that a slow connection gets the game
   first.
 - Reading and encoding is limited to 8 maps per tick for the whole server, about
@@ -254,8 +254,8 @@ First byte: action.
 **Set** is accepted while playing and may be repeated, for example when the player
 zooms out. After a "set" with a distance of at least 1 a new `MAP_AREA` comes, even if
 the distance stays the same, as described under Server to client. Several sent before
-that list are answered together by one with the last distance; so a client compares
-the list's distance and does not count answers. A "set" 0 before it cancels it. The server sends no `MAP_AREA` for "set" 0; it answers all
+that list are answered together by one for the last of them, so a client does not count
+answers. The list names the distance in use: the one asked for, or 64 if that is less. A "set" 0 before it cancels it. The server sends no `MAP_AREA` for "set" 0; it answers all
 waiting ids with status 1 and forgets the list. The setting belongs to the connection:
 a client that connects again sends it again.
 
@@ -515,12 +515,29 @@ it. This is the same choice as for doors.
 - `map_area = false` in `server.cfg` turns the capability bit off, so an operator can
   withdraw the feature without a release.
 
-### Expected cost
+### Cost
 
-| | Now | With geometry offered | After step 4 |
+Measured on the implementation, with a client that keeps pieces and asks for 64 tiles,
+on the 517 steps of the walking route. It crosses into another map 36 times:
+
+| | 32 × 32 view | 17 × 17 view |
+| --- | --- | --- |
+| Update after a step or while standing, p50 without / with the feature | 1.15 / 1.19 ms | 0.38 / 0.37 ms |
+| The same, p95 | 2.1 / 2.4 ms | 0.9 / 1.0 ms |
+| Longest answer to requests in a tick | 0.4 ms | 0.6 ms |
+| MAP packets of the whole walk | 2,171 kB | 1,036 kB |
+| Lists, together | 190 kB, about 5.3 kB each | the same |
+| Pieces, together | 112 kB, 164 pieces | the same |
+
+One run each, on a machine that was busy with other things, so these small differences
+mean little. Finding the area takes 0.016 ms (p50) and at most 0.1 ms on any map, once
+its maps have been read. Reading a map took 0.4 ms on average on this route, for at
+most 8 maps a tick.
+
+| | Before | With geometry offered | After step 4 |
 | --- | --- | --- | --- |
 | Server time for a step, 32 × 32, p50 | 4.3 ms | the same, plus well under 0.1 ms when crossing into another map | under 1 ms, to be measured |
-| Bytes a step, p50 | 5.7 kB | the same, plus about 0.3 kB on average | to be measured |
+| Bytes a step, p50 | 5.7 kB | the same, plus about 0.6 kB on average, most of it lists | to be measured |
 | Memory | | about 5 MB for the world, 4 KiB a player | the same |
 
 So this step costs almost nothing, and saves nothing yet.
@@ -590,7 +607,8 @@ own design.
   before its area is read, off and on again, a second connection, the operator's
   setting, and profiles of maps the view does not show.
 - Desktop client: packets on the walking route are byte for byte the same; its
-  capability mask is unchanged.
+  capability mask is unchanged. (Compared by hand with a probe that is not in the
+  repository.)
 - The measurements above, repeated on the real implementation.
 
 ## Pull requests
@@ -604,6 +622,12 @@ own design.
    - The desktop client's packets on the walking route were compared before and after,
      with creatures acting and a fixed random seed: all 5,433 packets of the 17 × 17
      view and all 5,467 of the 32 × 32 view are identical.
-2. **Protocol.** Capability bit, commands, area, limits, celestial slots, setting
-   and metrics. After its release the web client can use it.
+2. **Protocol** (implemented). Capability bit, commands, area, limits, celestial slots,
+   setting and metrics. After its release a client can use it.
+   - `--map_geometry_check` compares the area of all 3638 maps with the links the game
+     follows, at 228,000 tiles.
+   - Without the feature, all 5,433 packets of the 17 × 17 view and all 5,467 of the
+     32 × 32 view on the walking route are identical to those before.
+   - The desktop client built without these changes walked 160 steps over 7 maps on
+     this server, and logged the same as on the server without them.
 3. **Step 4**, with a design of its own first.

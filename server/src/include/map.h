@@ -664,9 +664,6 @@ typedef struct mapdef {
      */
     bool authored_copy;
 
-    /** Made up by load_original_map() where no map file exists. */
-    bool generated;
-
     /** Name of map as given by its creator */
     shstr *name;
 
