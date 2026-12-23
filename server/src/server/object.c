@@ -3154,7 +3154,7 @@ object *object_insert_into(object *op, object *where, int flag) {
 
     /* Update living objects if inside living object. */
     object *env = object_get_env(op);
-    if (env != op && IS_LIVE(env) && env->map != NULL) {
+    if (env != op && IS_LIVE(env) && env->map != NULL && !env->map->authored_copy) {
         living_update(env);
     }
 

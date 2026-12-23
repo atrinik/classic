@@ -222,23 +222,28 @@ uint8_t *map_geometry_unpack(const map_geometry_t *geometry) {
     return data;
 }
 
-/** Rules no object of a piece may break, stated apart from the builder's. */
-static const char *object_broken_rule(const object *op) {
+/**
+ * The object a piece must show at a layer and sub-layer, or NULL. States the
+ * rules of MAP_GEOMETRY.md apart from map_geometry_choose(), so that the
+ * check notices both a secret let in and scenery left out.
+ */
+static const object *expected_object(MapSpace *msp, int layer, int sub_layer) {
     static const uint8_t types[] = {FLOOR, SHOP_FLOOR, WALL, MISC_OBJECT, LIGHT_APPLY,
                                     LIGHT_SOURCE, DOOR, GATE, EXIT, SIGN, HOLY_ALTAR, SAVEBED};
-    const object *head = HEAD(op);
-    bool allowed = false;
-    for (size_t i = 0; i < arraysize(types); i++) {
-        allowed = allowed || head->type == types[i];
+    for (const object *op = GET_MAP_SPACE_FIRST(msp); op != NULL; op = op->above) {
+        const object *head = HEAD(op);
+        if (op->layer != layer || op->sub_layer != sub_layer ||
+            QUERY_FLAG(op, FLAG_IS_INVISIBLE) || IS_LIVE(head) || !QUERY_FLAG(head, FLAG_NO_PICK)) {
+            continue;
+        }
+        bool hidden = QUERY_FLAG(op, FLAG_HIDDEN) || QUERY_FLAG(head, FLAG_HIDDEN);
+        if (layer == LAYER_LIVING || (hidden && layer != LAYER_WALL) ||
+            HAS_EVENT(head, EVENT_ASK_SHOW)) {
+            return NULL;
+        }
+        return memchr(types, head->type, sizeof(types)) != NULL ? op : NULL;
     }
-    return !allowed                                                ? "type"
-           : op->layer == LAYER_SYS || op->layer == LAYER_LIVING   ? "layer"
-           : !QUERY_FLAG(head, FLAG_NO_PICK)                       ? "item"
-           : IS_LIVE(head)                                         ? "creature"
-           : QUERY_FLAG(op, FLAG_IS_INVISIBLE)                     ? "invisible"
-           : QUERY_FLAG(op, FLAG_HIDDEN) && op->layer != LAYER_WALL ? "hidden"
-           : HAS_EVENT(head, EVENT_ASK_SHOW)                       ? "scripted visibility"
-                                                                   : NULL;
+    return NULL;
 }
 
 static bool emitter_equal(const object *op, int8_t radius, uint8_t flags, const uint8_t color[3]) {
@@ -288,18 +293,14 @@ static bool cell_compare(const map_geometry_piece_t *piece, mapstruct *map, int 
     uint64_t occluder = 0;
     uint8_t entry = 0;
     for (int index = 0; index < LAYER_ENTRIES; index++) {
-        const object *op =
-            map_geometry_object(msp, index % NUM_LAYERS + 1, index / NUM_LAYERS);
+        const object *op = expected_object(msp, index % NUM_LAYERS + 1, index / NUM_LAYERS);
         bool listed = entry < cell->count && cell->layers[entry] == index;
         if (listed != (op != NULL)) {
-            *difference = listed ? "an object the map does not have" : "a missing object";
+            *difference = listed ? "an object that must not be there" : "a missing object";
             return false;
         }
         if (op == NULL) {
             continue;
-        }
-        if ((*difference = object_broken_rule(op)) != NULL) {
-            return false;
         }
         if (!object_equal(&piece->objects[cell->objects[entry++]], op)) {
             *difference = "an object's values";

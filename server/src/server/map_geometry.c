@@ -37,9 +37,11 @@ map_geometry_choice_t map_geometry_choose(const object *op) {
     if (QUERY_FLAG(op, FLAG_IS_INVISIBLE) || IS_LIVE(head) || !QUERY_FLAG(head, FLAG_NO_PICK)) {
         return MAP_GEOMETRY_PASS_OVER;
     }
-    /* On the wall layer a hidden object is a roof; elsewhere, a secret. A
-     * script that decides per viewer is asked by MAP2 only. */
-    if ((op->layer != LAYER_WALL && QUERY_FLAG(op, FLAG_HIDDEN)) ||
+    /* On the wall layer a hidden object is a roof; elsewhere, a secret. Parts
+     * do not inherit the flag, so ask the head as well. A script that decides
+     * per viewer is asked by MAP2 only. */
+    if ((op->layer != LAYER_WALL &&
+         (QUERY_FLAG(op, FLAG_HIDDEN) || QUERY_FLAG(head, FLAG_HIDDEN))) ||
         HAS_EVENT(head, EVENT_ASK_SHOW)) {
         return MAP_GEOMETRY_LEAVE_OUT;
     }

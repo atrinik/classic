@@ -164,6 +164,10 @@ START_TEST(test_secrets_items_and_creatures_stay_out) {
               "arch chest\nx 1\ny 1\nend\n"
               "arch kobold\nx 2\ny 1\nend\n"
               "arch kobold\nx 3\ny 1\nlayer 4\nend\n"
+              /* Only the head of a hidden object says so. */
+              "arch bed_double\nx 1\ny 2\nhidden 1\nend\n"
+              /* Something carried would normally set a creature up. */
+              "arch kobold\nx 0\ny 3\narch sword\nend\nend\n"
               "arch spawn_point\nx 3\ny 2\narch kobold\nend\nend\n"
               "arch beacon\nx 3\ny 3\nname geometry beacon\nend\n");
     map_geometry_piece_t piece = decode("/secret");
@@ -234,6 +238,8 @@ START_TEST(test_room_lights_are_listed_apart) {
 }
 END_TEST
 
+/* The game refuses the second bed, as nothing lies beyond the edge; the file
+ * alone cannot tell. So this piece is not compared with the loaded map. */
 START_TEST(test_multipart_object_at_an_edge) {
     write_map("/edge", "sky_above open\n",
               "arch bed_double\nx 0\ny 0\nend\narch bed_double\nx 3\ny 2\nend\n");
@@ -253,6 +259,60 @@ START_TEST(test_multipart_object_at_an_edge) {
         ck_assert_int_eq(record->face != 0, parts[i][2] == 0);
     }
     map_geometry_piece_free(&piece);
+}
+END_TEST
+
+START_TEST(test_exit_under_a_roof_on_another_sub_layer) {
+    write_map("/covered", "sky_above open\n",
+              "arch hole\nx 1\ny 1\nend\narch roof_brick\nx 1\ny 1\nsub_layer 3\nend\n");
+    map_geometry_piece_t piece = decode("/covered");
+    const map_geometry_cell_record_t *cell = cell_at(&piece, 1, 1);
+    ck_assert_uint_eq(cell->count, 2);
+    ck_assert_uint_eq(cell->layers[0], LAYER_WALL - 1);
+    ck_assert_uint_eq(piece.objects[cell->objects[0]].kind, MAP_GEOMETRY_KIND_EXIT);
+    ck_assert_uint_eq(cell->layers[1], 3 * NUM_LAYERS + LAYER_WALL - 1);
+    ck_assert_uint_eq(piece.objects[cell->objects[1]].kind, MAP_GEOMETRY_KIND_ROOF);
+    check_against_loaded("/covered", &piece);
+    map_geometry_piece_free(&piece);
+}
+END_TEST
+
+/** A 15-bit number that does not compress. */
+static int noise(void) {
+    static uint32_t state = 1;
+    state = state * UINT32_C(1664525) + UINT32_C(1013904223);
+    return (int)(state >> 17);
+}
+
+/** Write a map whose every tile holds some floors like no other. */
+static void write_varied_map(const char *path, int side, int floors) {
+    char file[HUGE_BUF];
+    snprintf(VS(file), "%s%s", root, path);
+    FILE *fp = fopen(file, "wb");
+    ck_assert_ptr_nonnull(fp);
+    fprintf(fp, "arch map\nname Fixture\ncelestial_schema 1\nsky_above open\nwidth %d\n"
+                "height %d\ndifficulty 1\nend\n", side, side);
+    for (int i = 0; i < side * side * floors; i++) {
+        int tile = i / floors;
+        fprintf(fp, "arch floor_black1a\nx %d\ny %d\nsub_layer %d\nz %d\nalign %d\nrotate %d\n"
+                    "zoom_x %d\nzoom_y %d\nlast_sp %d\nend\n",
+                tile % side, tile / side, i % floors, noise(), noise(), noise(), noise(),
+                noise(), i % floors == 0 ? tile + 1 : 0);
+    }
+    ck_assert_int_eq(fclose(fp), 0);
+}
+
+START_TEST(test_many_records_and_the_packet_limit) {
+    write_varied_map("/varied", 20, 1);
+    map_geometry_piece_t piece = decode("/varied");
+    /* More than a byte can name. */
+    ck_assert_uint_eq(piece.cell_count, 400);
+    ck_assert_uint_eq(piece.tiles[399], 399);
+    check_against_loaded("/varied", &piece);
+    map_geometry_piece_free(&piece);
+
+    write_varied_map("/huge", 48, 4);
+    ck_assert(!map_geometry_get("/huge")->offered);
 }
 END_TEST
 
@@ -435,6 +495,8 @@ static Suite *suite(void) {
     tcase_add_test(tc_core, test_secret_passage_looks_like_any_wall);
     tcase_add_test(tc_core, test_room_lights_are_listed_apart);
     tcase_add_test(tc_core, test_multipart_object_at_an_edge);
+    tcase_add_test(tc_core, test_exit_under_a_roof_on_another_sub_layer);
+    tcase_add_test(tc_core, test_many_records_and_the_packet_limit);
     tcase_add_test(tc_core, test_sky_cover_and_links);
     tcase_add_test(tc_core, test_unusable_maps_are_not_offered);
     tcase_add_test(tc_core, test_piece_ignores_the_running_map);

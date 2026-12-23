@@ -128,7 +128,7 @@ not listed, including any type added later, stays out.
 | --- | --- |
 | Its type is in the table below | An allowlist fails closed |
 | It cannot be picked up, on any layer but living (6) and system (0) | Items and creatures stay with MAP2 |
-| It is not invisible, and not hidden except on the wall layer, where hidden means a roof | Invisible and hidden objects are secrets |
+| It is not invisible, and not hidden except on the wall layer, where hidden means a roof. A part of a hidden object counts as hidden | Invisible and hidden objects are secrets |
 | No script decides per viewer whether it is shown (`EVENT_ASK_SHOW`) | The answer depends on the player |
 
 | Type | Examples | In the world |
@@ -167,6 +167,10 @@ A piece never says:
   other wall;
 - where an exit leads, whether it is usable, or whether a door is locked;
 - names, texts, scripts, connections, traps, spawn points, sounds or regions.
+
+Two numbers of a tile are those MAP2 sends for it and so count every floor object of
+the file, also one the rules leave out: base light and support height. No current map
+has a hidden or invisible floor.
 
 The map files are public in `atrinik/content`, so an area discloses nothing a
 determined player cannot already look up. The limits here keep the game itself
@@ -339,7 +343,8 @@ the same name.
 A multi-part object carries its picture on its head only: the lowest part number it
 has, normally 0. The head is always in the piece of the map that holds the object.
 Its other parts are present with face 0, except those that fall on a neighbouring
-map, which are left out. The part byte holds the shape in its high and the part
+map, which are left out. (The game does not place an object that reaches over an edge
+without a neighbour. A piece would show it; no current map has one.) The part byte holds the shape in its high and the part
 number in its low four bits. Parts are numbered row by row, x fastest, so part `n`
 of a shape `w` wide lies at `(n mod w, n div w)` from part 0:
 
