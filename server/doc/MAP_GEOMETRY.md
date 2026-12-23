@@ -128,7 +128,7 @@ not listed, including any type added later, stays out.
 | --- | --- |
 | Its type is in the table below | An allowlist fails closed |
 | It cannot be picked up, on any layer but living (6) and system (0) | Items and creatures stay with MAP2 |
-| It is not invisible, and not hidden except on the wall layer, where hidden means a roof. A part of a hidden object counts as hidden | Invisible and hidden objects are secrets |
+| It is not invisible, and not hidden except on the wall layer, where hidden means a roof. Every part of a hidden object is hidden | Invisible and hidden objects are secrets |
 | No script decides per viewer whether it is shown (`EVENT_ASK_SHOW`) | The answer depends on the player |
 
 | Type | Examples | In the world |
@@ -168,8 +168,8 @@ A piece never says:
 - where an exit leads, whether it is usable, or whether a door is locked;
 - names, texts, scripts, connections, traps, spawn points, sounds or regions.
 
-Two numbers of a tile are those MAP2 sends for it and so count every floor object of
-the file, also one the rules leave out: base light and support height. No current map
+Two numbers of a tile, base light and support height, are those MAP2 sends for it and
+so count floor objects the rules leave out as well. No current map
 has a hidden or invisible floor.
 
 The map files are public in `atrinik/content`, so an area discloses nothing a

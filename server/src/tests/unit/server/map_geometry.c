@@ -166,8 +166,6 @@ START_TEST(test_secrets_items_and_creatures_stay_out) {
               "arch kobold\nx 3\ny 1\nlayer 4\nend\n"
               /* Only the head of a hidden object says so. */
               "arch bed_double\nx 1\ny 2\nhidden 1\nend\n"
-              /* Something carried would normally set a creature up. */
-              "arch kobold\nx 0\ny 3\narch sword\nend\nend\n"
               "arch spawn_point\nx 3\ny 2\narch kobold\nend\nend\n"
               "arch beacon\nx 3\ny 3\nname geometry beacon\nend\n");
     map_geometry_piece_t piece = decode("/secret");
@@ -187,6 +185,19 @@ START_TEST(test_secrets_items_and_creatures_stay_out) {
     ck_assert_uint_eq(piece.light_count, 0);
     check_against_loaded("/secret", &piece);
     map_geometry_piece_free(&piece);
+}
+END_TEST
+
+START_TEST(test_reading_sets_no_creature_up) {
+    write_map("/creature", "sky_above open\n",
+              "arch kobold\nx 0\ny 3\narch sword\nend\nend\n");
+    mapstruct *map = map_read_authored("/creature");
+    ck_assert_ptr_nonnull(map);
+    const object *kobold = GET_MAP_OB(map, 0, 3);
+    ck_assert_ptr_nonnull(kobold);
+    ck_assert_ptr_nonnull(kobold->inv);
+    ck_assert_ptr_null(kobold->custom_attrset);
+    map_free_authored(map);
 }
 END_TEST
 
@@ -491,6 +502,7 @@ static Suite *suite(void) {
     suite_add_tcase(s, tc_core);
     tcase_add_test(tc_core, test_drawn_things_are_included);
     tcase_add_test(tc_core, test_secrets_items_and_creatures_stay_out);
+    tcase_add_test(tc_core, test_reading_sets_no_creature_up);
     tcase_add_test(tc_core, test_scripted_visibility_stays_out);
     tcase_add_test(tc_core, test_secret_passage_looks_like_any_wall);
     tcase_add_test(tc_core, test_room_lights_are_listed_apart);
