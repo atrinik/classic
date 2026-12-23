@@ -438,10 +438,14 @@ A client needs a working MAP2 decoder. Its layout is defined in `libatrinik/sock
 - A layer entry has the layer index 7 × sub-layer + layer - 1. The value 255 instead
   says that the layer named by the next byte is now empty.
 - Each cell record begins with a `uint16` mask: ax in bits 11..15, ay in bits 6..10.
-  Bit 0x02 is "clear", and nothing else follows for that cell; with bit 0x10 as well it
-  is a *hard clear*, without it a *soft clear*. Bit 0x20 says that a fog byte follows.
-  It is sent only when the fog is not what the client knows: a cell not cleared keeps
-  its fog, and the layers not named, until told otherwise.
+  Bit 0x02 is "clear", and the record ends there; with bit 0x10 as well it is a *hard
+  clear*, without it a *soft clear*. Bit 0x20 says that a fog byte follows. It is sent
+  only when the fog is not what the client knows.
+- Either clear sets the cell's fog to 1, and a cell new to the window starts with fog 1.
+  Later records for such a cell, even in the same packet, may carry only light or
+  support height, without layers and without a fog byte. The cell stays out of sight
+  until a fog byte of 0 comes. In general a cell keeps its fog and the layers a record
+  does not name.
 
 ## Composition
 
