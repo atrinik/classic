@@ -18,6 +18,7 @@ set(ATRINIK_SERVER_TEST_SUITES
     "server.celestial_dependencies|check_server_celestial_dependencies|src/tests/unit/server/celestial_dependencies.c"
     "server.celestial_light|check_server_celestial_light|src/tests/unit/server/celestial_light.c"
     "server.celestial_structure|check_server_celestial_structure|src/tests/unit/server/celestial_structure.c"
+    "server.connection|check_server_connection|src/tests/unit/server/connection.c"
     "server.content_benchmark|check_server_content_benchmark|src/tests/unit/server/content_benchmark.c"
     "server.gameplay_journal|check_server_gameplay_journal|src/tests/unit/server/gameplay_journal.c"
     "server.living|check_server_living|src/tests/unit/server/living.c"
