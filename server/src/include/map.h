@@ -657,6 +657,13 @@ typedef struct mapdef {
     /** Any maps tiled together to this one */
     struct mapdef *tile_map[TILED_NUM];
 
+    /**
+     * A private copy made by map_read_authored(): not in the list of maps, not
+     * linked to any other and without effect on anything cached about them.
+     * Its objects were only read, never initialized or inserted.
+     */
+    bool authored_copy;
+
     /** Name of map as given by its creator */
     shstr *name;
 
@@ -1078,6 +1085,25 @@ mapstruct *get_empty_map(int sizex, int sizey);
 void map_set_tile(mapstruct *m, int tile, const char *pathname);
 void los_geometry_refresh(mapstruct *map, int x, int y);
 mapstruct *load_original_map(const char *filename, mapstruct *originator, int flags);
+/**
+ * Read a map file into a private copy, without any effect on the running game:
+ * no map becomes known to it, no object type is initialized, and no cache is
+ * invalidated. The copy has the header's values, the paths of its links
+ * (tile_path, including those derived from the file name; tile_map stays
+ * empty) and the authored objects, stacked in each space as loading the map
+ * would stack them. Parts of a multi-part object outside the map are not in
+ * any space. Server-thread only, like every use of the loaders.
+ * @param path
+ * Canonical logical map ID, such as "/hall_of_dms".
+ * @return
+ * The copy, to be freed by map_free_authored(); NULL if there is no such map
+ * or the server would refuse to load it.
+ */
+mapstruct *map_read_authored(const char *path);
+/** Return the nonnegative ground elevation supporting linked upper levels. */
+int16_t map_space_support_height(MapSpace *msp);
+/** Free a map_read_authored() copy; NULL is ignored. */
+void map_free_authored(mapstruct *m);
 int new_save_map(mapstruct *m, int flag);
 void free_map(mapstruct *m, int flag);
 void delete_map(mapstruct *m);

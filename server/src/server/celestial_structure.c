@@ -1190,7 +1190,9 @@ bool celestial_structure_validate_header(mapstruct *map, char *error, size_t err
     }
     if (!map->celestial_region_seen) {
         map->region = region_find_by_name("world");
-        celestial_dependencies_inputs_changed();
+        if (!map->authored_copy) {
+            celestial_dependencies_inputs_changed();
+        }
     }
     if (map->celestial_generated_origin_seen &&
         (map->celestial_generated_origin == NULL ||
@@ -1281,8 +1283,12 @@ bool celestial_structure_finalize_map(mapstruct *map, char *error, size_t error_
                     if (!add_metadata(map, op, kind, error, error_size)) {
                         return false;
                     }
-                    object_remove(op, REMOVE_NO_WALK_OFF);
-                    object_destroy(op);
+                    if (map->authored_copy) {
+                        object_destroy_authored(op);
+                    } else {
+                        object_remove(op, REMOVE_NO_WALK_OFF);
+                        object_destroy(op);
+                    }
                     op = next;
                     continue;
                 }

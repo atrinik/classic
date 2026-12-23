@@ -850,6 +850,13 @@ int arch_blocked(struct archetype *at, object *op, mapstruct *m, int x, int y) {
     return 0;
 }
 
+/** Important pre set for the animation/face of a object */
+static void load_object_face(object *op) {
+    if (QUERY_FLAG(op, FLAG_IS_TURNABLE) || QUERY_FLAG(op, FLAG_ANIMATE)) {
+        SET_ANIMATION(op, (NUM_ANIMATIONS(op) / NUM_FACINGS(op)) * op->direction + op->state);
+    }
+}
+
 /**
  * Loads (and parses) the objects into a given map from the specified
  * file pointer.
@@ -916,10 +923,7 @@ static bool load_objects(mapstruct *m, FILE *fp, int mapflags) {
             living_update_monster(op);
         }
 
-        /* Important pre set for the animation/face of a object */
-        if (QUERY_FLAG(op, FLAG_IS_TURNABLE) || QUERY_FLAG(op, FLAG_ANIMATE)) {
-            SET_ANIMATION(op, (NUM_ANIMATIONS(op) / NUM_FACINGS(op)) * op->direction + op->state);
-        }
+        load_object_face(op);
 
         object_insert_map(op, m, op, INS_NO_MERGE | INS_NO_WALK_ON);
 
@@ -1059,7 +1063,7 @@ void set_map_darkness(mapstruct *m, int value) {
         value = MAX_DARKNESS;
     }
 
-    if (m->light_value != (int32_t)global_darkness_table[value]) {
+    if (!m->authored_copy && m->light_value != (int32_t)global_darkness_table[value]) {
         los_publication_changed();
     }
     MAP_DARKNESS(m) = (int32_t)value;
@@ -1125,7 +1129,9 @@ void map_set_tile(mapstruct *m, int tile, const char *pathname) {
 
     /* Paths, missing-neighbor arrivals and reciprocal-link repairs all change
      * the resolved geometry, including schema-0 maps. */
-    map_structure_changed();
+    if (!m->authored_copy) {
+        map_structure_changed();
+    }
 
     if (m->tile_path[tile] != NULL) {
         LOG(BUG, "Tile location %d duplicated (%s <-> %s)", tile, m->path, m->tile_path[tile]);
@@ -1141,6 +1147,9 @@ void map_set_tile(mapstruct *m, int tile, const char *pathname) {
     }
 
     m->tile_path[tile] = path_sh;
+    if (m->authored_copy) {
+        return;
+    }
     neighbor = has_been_loaded_sh(path_sh);
 
     /* If the neighboring map tile has been loaded, set up the map pointers. */
@@ -1382,6 +1391,93 @@ mapstruct *load_original_map(const char *filename, mapstruct *originator, int fl
     free(real_path);
 
     return m;
+}
+
+/** Read and place the objects of a map_read_authored() copy. */
+static bool read_authored_objects(mapstruct *m, FILE *fp) {
+    void *buffer = create_loader_buffer(fp);
+    bool valid = true;
+    while (valid) {
+        object *op = object_get();
+        op->map = m;
+        int rc = load_object_buffer(buffer, op, MAP_STYLE, true);
+        valid = rc == LL_EOF || (rc == LL_NORMAL && op->arch != NULL && op->x >= 0 && op->y >= 0 &&
+                                 op->x < MAP_WIDTH(m) && op->y < MAP_HEIGHT(m));
+        if (rc == LL_EOF || !valid) {
+            object_destroy_authored(op);
+            break;
+        }
+        load_object_face(op);
+        object_place_authored(op, m);
+    }
+    delete_loader_buffer(buffer);
+    return valid;
+}
+
+mapstruct *map_read_authored(const char *path) {
+    HARD_ASSERT(path != NULL);
+    if (!celestial_structure_logical_map_id_valid(path) || strncmp(path, "/random/", 8) == 0) {
+        return NULL;
+    }
+
+    char pathname[HUGE_BUF];
+    snprintf(VS(pathname), "%s", create_pathname(path));
+    FILE *fp = fopen(pathname, "rb");
+    if (fp == NULL) {
+        return NULL;
+    }
+
+    mapstruct *m = xcalloc(1, sizeof(*m));
+    m->authored_copy = true;
+    m->path = add_string(path);
+    MAP_WIDTH(m) = MAP_HEIGHT(m) = 16;
+    set_map_darkness(m, MAP_DEFAULT_DARKNESS);
+
+    char error[HUGE_BUF] = "";
+    bool valid = load_map_header(m, fp) != 0;
+    if (valid) {
+        derive_map_filename_tiles(m, pathname, MAP_NO_DYNAMIC);
+        valid = !m->celestial_v1_header_seen || celestial_structure_validate_header(m, VS(error));
+    }
+    if (valid) {
+        m->spaces = xcalloc((size_t)MAP_WIDTH(m) * (size_t)MAP_HEIGHT(m), sizeof(*m->spaces));
+        valid = read_authored_objects(m, fp) && celestial_structure_finalize_map(m, VS(error));
+    }
+    fclose(fp);
+    if (!valid) {
+        LOG(ERROR, "Cannot read authored map %s: %s", path, *error != '\0' ? error : "invalid file");
+        map_free_authored(m);
+        return NULL;
+    }
+    return m;
+}
+
+void map_free_authored(mapstruct *m) {
+    if (m == NULL) {
+        return;
+    }
+    HARD_ASSERT(m->authored_copy);
+    if (m->spaces != NULL) {
+        for (int i = 0; i < MAP_WIDTH(m) * MAP_HEIGHT(m); i++) {
+            while (m->spaces[i].first != NULL) {
+                object_destroy_authored(HEAD(m->spaces[i].first));
+            }
+        }
+        free(m->spaces);
+    }
+    if (m->buttons != NULL) {
+        free_objectlinkpt(m->buttons);
+    }
+    for (size_t i = 0; i < TILED_NUM; i++) {
+        FREE_AND_CLEAR_HASH(m->tile_path[i]);
+    }
+    FREE_AND_CLEAR_HASH(m->path);
+    FREE_AND_CLEAR_HASH(m->name);
+    FREE_AND_CLEAR_HASH(m->bg_music);
+    FREE_AND_CLEAR_HASH(m->weather);
+    free(m->msg);
+    celestial_structure_free(m);
+    free(m);
 }
 
 /**
@@ -2910,6 +3006,22 @@ int players_on_map(mapstruct *m) {
     }
 
     return count;
+}
+
+int16_t map_space_support_height(MapSpace *msp) {
+    int16_t support_height = 0;
+
+    for (int sub_layer = 0; sub_layer < NUM_SUB_LAYERS; sub_layer++) {
+        object *floor = GET_MAP_SPACE_LAYER(msp, LAYER_FLOOR, sub_layer);
+        if (floor == NULL) {
+            continue;
+        }
+
+        object *head = floor->head != NULL ? floor->head : floor;
+        support_height = MAX(support_height, head->z);
+    }
+
+    return support_height;
 }
 
 /**

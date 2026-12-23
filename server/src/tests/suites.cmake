@@ -21,6 +21,7 @@ set(ATRINIK_SERVER_TEST_SUITES
     "server.content_benchmark|check_server_content_benchmark|src/tests/unit/server/content_benchmark.c"
     "server.gameplay_journal|check_server_gameplay_journal|src/tests/unit/server/gameplay_journal.c"
     "server.living|check_server_living|src/tests/unit/server/living.c"
+    "server.map_geometry|check_server_map_geometry|src/tests/unit/server/map_geometry.c"
     "server.metrics|check_server_metrics|src/tests/unit/server/metrics.c"
     "server.light|check_server_light|src/tests/unit/server/light.c"
     "server.los|check_server_los|src/tests/unit/server/los.c"

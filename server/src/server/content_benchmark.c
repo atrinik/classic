@@ -33,6 +33,7 @@
 #include <walking_route.h>
 #include <initialization.h>
 #include <map.h>
+#include <map_geometry.h>
 #include <object.h>
 #include <server_main.h>
 #include <celestial_dependencies.h>
@@ -642,6 +643,9 @@ static bool benchmark_map(const char *path) {
 int content_benchmark_run(void) {
     if (strcmp(settings.content_benchmark_maps, "brynknot-v1") == 0) {
         return walking_route_export();
+    }
+    if (strcmp(settings.content_benchmark_maps, CONTENT_BENCHMARK_MAP_GEOMETRY) == 0) {
+        return map_geometry_check_run();
     }
     char maps[CONTENT_BENCHMARK_MAX_MAPS][MAX_BUF];
     size_t map_count = parse_map_ids(settings.content_benchmark_maps, maps);

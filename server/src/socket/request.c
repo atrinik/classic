@@ -1001,23 +1001,6 @@ static bool map_space_has_client_content(MapSpace *msp, map_level_visibility vis
     return false;
 }
 
-/** Return the nonnegative ground elevation supporting linked upper levels. */
-static int16_t map_space_support_height(MapSpace *msp) {
-    int16_t support_height = 0;
-
-    for (int sub_layer = 0; sub_layer < NUM_SUB_LAYERS; sub_layer++) {
-        object *floor = GET_MAP_SPACE_LAYER(msp, LAYER_FLOOR, sub_layer);
-        if (floor == NULL) {
-            continue;
-        }
-
-        object *head = floor->head != NULL ? floor->head : floor;
-        support_height = MAX(support_height, head->z);
-    }
-
-    return support_height;
-}
-
 /** Clear a map cell, but only if it has not been cleared before. */
 #define map_if_clearcell(_hard_)                                                                \
     {                                                                                           \

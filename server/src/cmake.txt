@@ -106,6 +106,8 @@ set(SERVER_CORE_SOURCES
 	src/server/propagation.c
 	src/server/main.c
 	src/server/map.c
+	src/server/map_geometry.c
+	src/server/map_geometry_check.c
 	src/server/metrics.c
 	src/server/material.c
 	src/server/move.c

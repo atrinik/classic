@@ -27,6 +27,10 @@
 
 #include <decls.h>
 
+/** Selects the map geometry check in settings.content_benchmark_maps; no map ID
+ * starts without a slash. */
+#define CONTENT_BENCHMARK_MAP_GEOMETRY "map-geometry"
+
 void content_benchmark_startup_begin(void);
 void content_benchmark_arch_begin(void);
 void content_benchmark_arch_end(void);

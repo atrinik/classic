@@ -113,6 +113,9 @@ bool spatial_event_clear(const spatial_event *event, spatial_policy policy,
 unsigned spatial_event_blocked_axes(const spatial_event *event, spatial_policy policy);
 bool spatial_ray_clear(mapstruct *origin, int x, int y, int dx, int dy, int dz,
                        spatial_policy policy, bool allow_terminal);
+/* The virtual cover above a cell alone: 0 closed, 256 open. Reads only the
+ * cell's own map, which need not be resident. */
+uint16_t spatial_cell_cover(const spatial_cell *cell);
 /* Light surfaces own outgoing cardinal faces and the DOWN face of upper cells.
  * Return 0..256; all faces at one tie combine by minimum. A target's receiving
  * face stays illuminated because its outgoing face has not yet been crossed. */

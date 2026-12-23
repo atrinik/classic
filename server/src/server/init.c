@@ -63,6 +63,7 @@
 #include <toolkit/path.h>
 #include <resources.h>
 #include <content_benchmark.h>
+#include <map_geometry.h>
 #include <celestial_structure.h>
 #include <toolkit/signals.h>
 #include <toolkit/console.h>
@@ -222,6 +223,7 @@ void cleanup(void) {
     CLEANUP_STAGE(account_deinit);
     CLEANUP_STAGE(socket_assets_deinit);
     CLEANUP_STAGE(resources_deinit);
+    CLEANUP_STAGE(map_geometry_deinit);
     CLEANUP_STAGE(free_all_maps);
     CLEANUP_STAGE(free_style_maps);
     CLEANUP_STAGE(arch_deinit);
@@ -342,7 +344,8 @@ static const char *clioptions_option_content_benchmark_desc =
     "Runs the offline authored-content benchmark for comma-separated logical map IDs, then exits.";
 static bool clioptions_option_content_benchmark(const char *arg, char **errmsg) {
     if (settings.celestial_inventory ||
-        strcmp(settings.content_benchmark_maps, "brynknot-v1") == 0) {
+        strcmp(settings.content_benchmark_maps, "brynknot-v1") == 0 ||
+        strcmp(settings.content_benchmark_maps, CONTENT_BENCHMARK_MAP_GEOMETRY) == 0) {
         string_fmt(*errmsg, "%s", "Offline content modes are exclusive");
         return false;
     }
@@ -375,6 +378,19 @@ static bool clioptions_option_content_benchmark_route(const char *arg, char **er
     settings.content_benchmark = true;
     snprintf((settings.content_benchmark_maps), sizeof((settings.content_benchmark_maps)), "%s", arg);
     logger_set_print_func(content_route_log_stderr);
+    return true;
+}
+
+static const char *clioptions_option_map_geometry_check_desc =
+    "Compares the geometry of every map file with the loaded map, prints sizes and times, then "
+    "exits.";
+static bool clioptions_option_map_geometry_check(const char *arg, char **errmsg) {
+    if (settings.content_benchmark || settings.celestial_inventory) {
+        string_fmt(*errmsg, "%s", "--map_geometry_check is exclusive with other offline modes");
+        return false;
+    }
+    settings.content_benchmark = true;
+    snprintf(VS(settings.content_benchmark_maps), "%s", CONTENT_BENCHMARK_MAP_GEOMETRY);
     return true;
 }
 
@@ -1187,6 +1203,7 @@ static void init_library(int argc, char *argv[]) {
     CLIOPTIONS_CREATE(cli, plugin_unit, "Runs the plugin unit tests");
     CLIOPTIONS_CREATE(cli, worldmaker, "Generates the region maps");
     CLIOPTIONS_CREATE(cli, provision_scenario, "Provisions a local test scenario");
+    CLIOPTIONS_CREATE(cli, map_geometry_check, "Checks the geometry of every map");
     CLIOPTIONS_CREATE(cli, no_console, "Disables the interactive console");
     CLIOPTIONS_CREATE(cli, version, "Displays the server version");
 

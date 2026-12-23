@@ -962,6 +962,20 @@ void object_destruct(object *op);
 void object_remove(object *op, int flags);
 object *object_insert_map(object *op, mapstruct *m, object *originator, int flag);
 /**
+ * Stack an object that was only read, and its parts, into a
+ * map_read_authored() copy as object_insert_map() would stack it, with none of
+ * its effects. Parts outside the map get no map and no space.
+ */
+void object_place_authored(object *op, mapstruct *m);
+/**
+ * Free an object that was only read for a map_read_authored() copy, placed or
+ * not. Unlike object_destroy() it does not run the types' clean-up, which
+ * would, for example, unregister the beacon of the same name that is in use.
+ */
+void object_destroy_authored(object *op);
+/** What a floor object adds to the authored light of its space. */
+int32_t object_floor_light(const object *op);
+/**
  * Reason-aware player-inventory transfer to a map. COMMITTED returns the live
  * survivor. AMBIGUOUS may return a survivor or NULL when a map effect destroyed
  * op; callers must not dereference op after either post-mutation result.
