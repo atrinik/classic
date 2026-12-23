@@ -818,11 +818,11 @@ START_TEST(test_operator_can_withdraw_it) {
     uint32_t id = map_geometry_find("/grid/m_1_1")->id;
     socket_buffer_clear(CONTR(pl)->cs);
     get(pl, &id, 1);
+    set(pl, 32);
     settings.map_area = false;
-    map_area_service(CONTR(pl)->cs);
-    sent = sent_commands(pl);
-    ck_assert_uint_eq(sent.count, 1);
-    check_piece(sent.packets[0], id, NULL);
+    sent = tick(pl);
+    ck_assert_ptr_null(find(&sent, CLIENT_CMD_MAP_AREA));
+    check_piece(find(&sent, CLIENT_CMD_MAP_PIECE), id, NULL);
     ck_assert_ptr_null(CONTR(pl)->cs->map_area);
 }
 END_TEST

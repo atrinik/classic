@@ -227,8 +227,8 @@ This needs **no new protocol version**; revision 1085 stays:
 - The server answers that subtype only to a client that asked for it. The desktop
   client always asks, and masks the answer to the bits it knows
   (`asset_transport_capabilities` in `client/src/client/asset.c`), so the new bit
-  has no effect there. That byte is the only one that changes for it. `ASSET_TRANSPORT_CAP_ALL` keeps its present value; the
-  server gets a mask of its own for what it offers.
+  has no effect there. That byte is the only one that changes for it.
+  `ASSET_TRANSPORT_CAP_ALL` keeps its present value.
 - New commands get the next free numbers. The server sends them only to a client
   that turned the feature on, and a client may send them only after seeing the
   bit. An older server logs and ignores an unknown command.
@@ -255,8 +255,9 @@ First byte: action.
 zooms out. After a "set" with a distance of at least 1 a new `MAP_AREA` comes, even if
 the distance stays the same, as described under Server to client. Several sent before
 that list are answered together by one for the last of them, so a client does not count
-answers. The list names the distance in use: the one asked for, or 64 if that is less. A "set" 0 before it cancels it. The server sends no `MAP_AREA` for "set" 0; it answers all
-waiting ids with status 1 and forgets the list. The setting belongs to the connection:
+answers. The list names the distance in use: the one asked for, or 64 if that is less.
+A "set" 0 before it cancels it. The server sends no `MAP_AREA` for "set" 0; it answers
+all waiting ids with status 1 and forgets the list. The setting belongs to the connection:
 a client that connects again sends it again.
 
 **Get.** Every id asked for gets exactly one `MAP_PIECE`, except that an id already
@@ -264,8 +265,11 @@ waiting is not queued twice and gets one answer. Ids are looked up in the last
 `MAP_AREA` the server has sent, when their turn comes. An id that is not in it gets
 status 1. That is no fault: the area may have changed while the request was on its way.
 At most 256 ids wait per player and are answered in the order asked. Ids beyond that
-get status 1 at once, and may be asked for again. While the feature is off every id
-gets status 1 at once.
+get status 1 at once. While the feature is off every id gets status 1 at once.
+
+So a client keeps at most 256 ids unanswered, and never asks again at once for an id
+that got status 1. If the id is in the newest list the client has, the feature is off:
+it stops asking until a new list comes. Otherwise the map has left the area.
 
 A malformed payload (an unknown action, a count of 0 or above 32, missing or extra
 bytes) is logged and ignored as a whole: no answer comes. As for other game commands,
@@ -273,8 +277,10 @@ sending it before the player is in the game ends the connection.
 
 An operator can withdraw the feature. The capability bit is then clear, "set" counts as
 "set" 0, and every id gets status 1. If that happens while a client uses it, waiting ids
-get status 1 and no further list comes. The client can go on with what it has or fall
-back to MAP2 alone; to try again it sends "set".
+get status 1 and no further list comes, nor any other answer to "set". The client can
+go on with what it has, shifting it as below, until a MAP packet of type 1 voids it.
+From then on it uses MAP2 alone. The capability byte says whether the feature is back;
+`SETUP` may be sent again while playing.
 
 ### Server to client: `MAP_AREA`
 
@@ -291,7 +297,7 @@ A player who leaves the map before then gets only the list for the new map.
 | --- | --- | --- |
 | distance | `uint8` | the distance in use |
 | count | `uint16` | 0..256 |
-| per map: id | `uint32` | names the piece for "get"; a random number, valid on this connection only |
+| per map: id | `uint32` | names the piece for "get"; a random number. A map keeps its id in every list of a connection, so a request under way stays valid while the map is listed. Another connection may see other ids |
 | x, y | `int16` each | the map's tile (0, 0) in tiles of the player's map |
 | level | `int8` | -6..6 relative to the player's map |
 | sky | `uint8` | 1 open, 2 a map is linked above, 3 sealed |
@@ -346,20 +352,24 @@ digest. When a release renumbers the faces, the digests change by themselves.
 **Object record.** The meaning of each value is that of the MAP2 layer field of
 the same name.
 
-| Field | Type | Present |
-| --- | --- | --- |
-| flags | `uint8` | always |
-| kind | `uint8` | always |
-| face id | `uint16` | flag 0x01 clear; 0 for a part that draws nothing |
-| animation id, speed, facing, animation flags | `uint16`, 3 × `uint8` | flag 0x01 |
-| height z | `int16` | flag 0x02 |
-| align | `int16` | flag 0x04 |
-| part (shape and number) | `uint8` | flag 0x08 |
-| alpha | `uint8` | flag 0x10 |
-| rotation | `int16` | flag 0x20 |
-| zoom x, y | `uint16` each | flag 0x40 |
-| emitter: radius, flags, red, green, blue | `int8`, 4 × `uint8` | flag 0x80 |
-| direction | `uint8` | kind bit 8 |
+| Field | Type | Present | When absent |
+| --- | --- | --- | --- |
+| flags | `uint8` | always | |
+| kind | `uint8` | always | |
+| face id | `uint16` | flag 0x01 clear; 0 for a part that draws nothing | an animation follows |
+| animation id, speed, facing, animation flags | `uint16`, 3 × `uint8` | flag 0x01 | a still face |
+| height z | `int16` | flag 0x02 | 0 |
+| align | `int16` | flag 0x04 | 0 |
+| part (shape and number) | `uint8` | flag 0x08 | 0, a single tile |
+| alpha | `uint8` | flag 0x10 | opaque |
+| rotation | `int16` | flag 0x20 | 0 |
+| zoom x, y | `uint16` each, percent; 0 means 100 | flag 0x40 | 100 |
+| emitter: radius, flags, red, green, blue | `int8`, 4 × `uint8` | flag 0x80 | no light |
+| direction | `uint8` | kind bit 8 | |
+
+Facing is a direction plus 1, as in MAP2; the last field is the direction itself, as in
+the table of sides below. The state byte that MAP2 adds to some animations does not
+occur here.
 
 | Kind bit | Meaning |
 | --- | --- |
@@ -411,6 +421,27 @@ A tile without entries is empty: one sees through it to the level below.
 
 Decoders reject a piece with any index, count, reserved bit or length out of
 range, or with trailing bytes, and then behave as if it had not been offered.
+
+## What this needs from MAP2
+
+A client needs a working MAP2 decoder. Its layout is defined in `libatrinik/socket.h`
+(`MAP2_...`) and `libatrinik/map_protocol.h`, its light fields in
+[CLIENT_LIGHTING.md](CLIENT_LIGHTING.md), and what is remembered or cleared in
+[MAP_RENDERING.md](MAP_RENDERING.md). The terms used here:
+
+- The first byte of a MAP packet is its type: 0 same map, 1 new map, 2 linked map with
+  offsets, 3 continuation of the packet before.
+- MAP2 describes a window of w × h cells on several levels around the player. Cell
+  (ax, ay) on a level is the tile (player x + ax - floor(w / 2), player y + ay -
+  floor(h / 2)) in tiles of the player's map. The level is counted like that of
+  `MAP_AREA`. So the tile of a piece is that position minus the x and y of its map.
+- A layer entry has the layer index 7 × sub-layer + layer - 1. The value 255 instead
+  says that the layer named by the next byte is now empty.
+- Each cell record begins with a `uint16` mask: ax in bits 11..15, ay in bits 6..10.
+  Bit 0x02 is "clear", and nothing else follows for that cell; with bit 0x10 as well it
+  is a *hard clear*, without it a *soft clear*. Bit 0x20 says that a fog byte follows.
+  It is sent only when the fog is not what the client knows: a cell not cleared keeps
+  its fog, and the layers not named, until told otherwise.
 
 ## Composition
 
