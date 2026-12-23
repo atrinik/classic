@@ -35,6 +35,7 @@
 #include <server_main.h>
 #include <server.h>
 #include <exploration.h>
+#include <map_area.h>
 #include <initialization.h>
 #include <animation.h>
 #include <toolkit/packet.h>
@@ -165,6 +166,7 @@ static void free_newsocket_internal(socket_struct *ns, bool connected) {
         HARD_ASSERT(ns->sc == NULL);
     }
 
+    map_area_off(ns);
     map_client_cache_free(&ns->lastmap);
     ns->target_map_published_map = NULL;
     ns->target_map_published_count = 0;

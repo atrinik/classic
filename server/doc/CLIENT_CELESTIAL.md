@@ -48,7 +48,9 @@ name or digest. Slot 255 means "no profile": a closure needing more than 255
 distinct profiles marks the fragments beyond with it, and the client gives
 their cells zero celestial light, failing closed exactly as a missing upper
 target does on the server. A slot keeps its number while its profile stays in
-the closure.
+the closure. For a client that asked for [map geometry](MAP_GEOMETRY.md), the
+profiles of all maps in its area count as in the closure too, after those of the
+MAP2 update.
 
 - day and night linear colors and brightnesses, moon linear color and
   `moon_max`, starlight linear color and strength, and `lunar_period`;

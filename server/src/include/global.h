@@ -378,6 +378,9 @@ typedef struct settings_struct {
     char access_store[HUGE_BUF];
     char admin_shutdown_socket[108];
 
+    /** Whether clients may ask for the geometry around the player. */
+    bool map_area;
+
     /**
      * Whether this server should be listed publicly.
      */

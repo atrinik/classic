@@ -281,6 +281,9 @@ typedef struct socket_struct {
     uint32_t celestial_generation;
     bool celestial_sent;
 
+    /** The area whose geometry the client asked for, or NULL (map_area.h). */
+    struct map_area *map_area;
+
     /** Abuse-rate window and paced in-band asset response token bucket. */
     uint64_t asset_request_window_ms;
     unsigned int asset_window_requests;
