@@ -100,8 +100,10 @@
   separate from camera structure and no visual change may disclose hidden
   gameplay state or radiance source identity.
 - [`doc/MAP_GEOMETRY.md`](doc/MAP_GEOMETRY.md) is the design for offering the
-  authored geometry around a player to clients that ask for it. It is accepted but not
-  implemented; the desktop client and MAP2 stay as they are.
+  authored geometry around a player to clients that ask for it. Pieces are built,
+  stored and checked, but no protocol offers them yet; the desktop client and MAP2 stay
+  as they are. `map_geometry_choose()` is the only place that decides what a piece
+  may disclose, and a piece is read from the map file, never from the running map.
   By decision its pieces name the place, strength and color of authored
   room lights on the system layer; no other hidden light source may be named.
 

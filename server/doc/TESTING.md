@@ -12,6 +12,7 @@ and logs after success or failure.
 | `server-lsan-smoke` | same as unit suites | same as unit suites, plus its own sanitizer output | one process group; leak checking uses `CK_FORK=no` |
 | `server-plugin-python*` | non-Python maps, content libraries, resources, plugins | copied Python map tree and bytecode, selected `python_unit.py`, `data`, config, assets, temporary files, output | runner owns the CMake driver and server process group; plugin-unit mode opens no listener |
 | `server-content-benchmark` | maps, content libraries, resources, plugins | copied `data`, config, assets, temporary files, benchmark output | offline benchmark process group; port mapping is disabled |
+| `server-map-geometry` | maps, content libraries, resources, plugins | copied `data`, config, assets, temporary files | offline check of every map; port mapping is disabled |
 | `server-assetspath-migration` | maps, content libraries, resources, plugins | copied `data`, temporary configuration, per-test asset trees and `TMPDIR` | Python driver and every server child share one owned process group; worldmaker opens no listener; CTest reserves all four slots and each sanitizer-safe child remains bounded to 30 seconds |
 
 The runner inherits CTest's environment, then sets `TMPDIR` to the private
