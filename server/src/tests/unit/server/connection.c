@@ -246,6 +246,10 @@ static int record_trigger(object *op, object *cause, int state) {
         case ACTION_REMOVE_CAUSE_DELETE_MAP:
             object_remove(trigger.cause, 0);
             delete_map(trigger.map);
+            /* A new map in the same place, with a neighbour to go on to. */
+            mapstruct *reused = get_empty_map(8, 8);
+            ck_assert_ptr_eq(reused, trigger.map);
+            FREE_AND_COPY_HASH(reused->tile_path[0], "/tests/connection-tile");
             break;
         case ACTION_PRESS_THEN_DESTROY_CAUSE:
             destroy(trigger.cause);
@@ -305,10 +309,13 @@ static void run_trigger(trigger_action_t action, bool button, const char *expect
     trigger.cause = cause;
     trigger.holder = holder;
     trigger.map = map;
-    /* Go on to the other maps too, if the cause is still there to ask. */
-    FREE_AND_COPY_HASH(map->tile_path[0], "/tests/connection-tile");
     if (action == ACTION_REMOVE_CAUSE_DELETE_MAP) {
+        mapstruct *neighbour = get_empty_map(8, 8);
+        FREE_AND_COPY_HASH(neighbour->path, "/tests/connection-tile");
+        linked_object(neighbour, 0, 5)->type = TYPE_HANDLE;
         cause->path_repelled = 1;
+    } else if (action == ACTION_PRESS_THEN_DESTROY_CAUSE) {
+        SET_FLAG(cause, FLAG_CONNECT_RESET);
     }
     if (action == ACTION_SCRIPT_DESTROYS_SELF || action == ACTION_SCRIPT_DESTROYS_CAUSE) {
         const char *mode =
@@ -354,6 +361,8 @@ END_TEST
 START_TEST(test_pressed_button_survives_its_own_destruction) {
     run_trigger(ACTION_PRESS_THEN_DESTROY_CAUSE, true, "s");
     ck_assert(OBJECT_FREE(trigger.cause));
+    /* Its freed storage must not have been reset. */
+    ck_assert_int_eq(trigger.cause->value, 1);
 }
 END_TEST
 
