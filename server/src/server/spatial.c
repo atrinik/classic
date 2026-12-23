@@ -805,6 +805,29 @@ bool spatial_ray_clear(mapstruct *origin, int x, int y, int dx, int dy, int dz,
     return result == 0;
 }
 
+uint16_t spatial_cell_cover(const spatial_cell *cell) {
+    /* Typed virtual covers belong to the plane immediately above this cell.
+     * An OPEN rectangle can remove only the sealed virtual cap, never an
+     * actual upper floor (which spatial_face_light tests independently). */
+    for (size_t i = 0; i < cell->map->celestial_rectangle_count; i++) {
+        const celestial_rectangle_t *rectangle = &cell->map->celestial_rectangles[i];
+        if (cell->x < rectangle->x || cell->y < rectangle->y ||
+            cell->x >= rectangle->x + rectangle->width ||
+            cell->y >= rectangle->y + rectangle->height) {
+            continue;
+        }
+        if (rectangle->type == CELESTIAL_RECT_SKY_COVERED) {
+            return 0;
+        }
+        if (rectangle->type == CELESTIAL_RECT_SKY_OPEN) {
+            return SPATIAL_LIGHT_SCALE;
+        }
+    }
+    return cell->map->celestial_schema == 1 &&
+           cell->map->celestial_sky_above == CELESTIAL_SKY_SEALED ?
+           0 : SPATIAL_LIGHT_SCALE;
+}
+
 uint16_t spatial_cell_light_face(const spatial_cell *cell, int nx, int ny, int nz,
                                  bool *aperture) {
     if (aperture != NULL) {
@@ -814,27 +837,8 @@ uint16_t spatial_cell_light_face(const spatial_cell *cell, int nx, int ny, int n
         cell->x >= MAP_WIDTH(cell->map) || cell->y >= MAP_HEIGHT(cell->map)) {
         return 0;
     }
-    /* Typed virtual covers belong to the plane immediately above this cell.
-     * An OPEN rectangle can remove only the sealed virtual cap, never an
-     * actual upper floor (which spatial_face_light tests independently). */
     if (nz > 0) {
-        for (size_t i = 0; i < cell->map->celestial_rectangle_count; i++) {
-            const celestial_rectangle_t *rectangle = &cell->map->celestial_rectangles[i];
-            if (cell->x < rectangle->x || cell->y < rectangle->y ||
-                cell->x >= rectangle->x + rectangle->width ||
-                cell->y >= rectangle->y + rectangle->height) {
-                continue;
-            }
-            if (rectangle->type == CELESTIAL_RECT_SKY_COVERED) {
-                return 0;
-            }
-            if (rectangle->type == CELESTIAL_RECT_SKY_OPEN) {
-                return SPATIAL_LIGHT_SCALE;
-            }
-        }
-        return cell->map->celestial_schema == 1 &&
-               cell->map->celestial_sky_above == CELESTIAL_SKY_SEALED ?
-               0 : SPATIAL_LIGHT_SCALE;
+        return spatial_cell_cover(cell);
     }
     uint8_t face = nz < 0 ? CELESTIAL_FACE_DOWN : nz > 0 ? 0 :
                    nx < 0 ? CELESTIAL_FACE_WEST : nx > 0 ? CELESTIAL_FACE_EAST :

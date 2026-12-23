@@ -675,6 +675,18 @@ if (BUILD_TESTING AND NOT MINGW)
             TIMEOUT 300
             WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
 
+        add_test(NAME server-map-geometry
+            COMMAND ${ATRINIK_SERVER_TEST_RUNNER}
+                --name server-map-geometry
+                --
+                $<TARGET_FILE:${EXECUTABLE}>
+                --map_geometry_check
+                --port_mapping=off)
+        set_tests_properties(server-map-geometry PROPERTIES
+            LABELS "server;runtime"
+            TIMEOUT 300
+            WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+
         add_test(NAME server-assetspath-migration
             COMMAND ${ATRINIK_SERVER_TEST_RUNNER}
                 --name server-assetspath-migration

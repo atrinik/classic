@@ -373,6 +373,22 @@ to isolate authored map parsing and instantiation from unique-item overlays,
 and the harness deletes each reloaded instance after timing so the next sample
 cannot take the server's early warm-map return.
 
+Offline map-geometry check
+--------------------------
+
+`--map_geometry_check` encodes the geometry of every map file (see
+[`doc/MAP_GEOMETRY.md`](doc/MAP_GEOMETRY.md)), decodes it and compares it with
+the freshly loaded map, without listeners, plugins or metaserver registration.
+It prints tab-separated `ATRINIK_MAP_GEOMETRY` records: for each map its size,
+the numbers of object, room light and cell records, the bytes before and after
+compression and its ten links, then totals and percentiles of sizes and times.
+It exits with an error if any map differs. The `server-map-geometry` test runs
+it over the locked content.
+
+```
+tools/dev/run-local --offline --state build/map-geometry -- --map_geometry_check
+```
+
 Offline celestial-structure inventory
 --------------------------------------
 

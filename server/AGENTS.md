@@ -49,8 +49,8 @@
 - Local root-only update shutdown is opt-in; preserve the bounded protocol,
   idempotent countdown, and checked persistence/receipt contract in
   [`doc/LOCAL_ADMIN_SHUTDOWN.md`](doc/LOCAL_ADMIN_SHUTDOWN.md).
-- Keep `--content_benchmark`, `--content_benchmark_route`, and
-  `--provision_scenario` offline: no listeners,
+- Keep `--content_benchmark`, `--content_benchmark_route`,
+  `--map_geometry_check`, and `--provision_scenario` offline: no listeners,
   plugins, metaserver, or console. Benchmark canonical logical map IDs; scenario
   provisioning persists through normal account/password APIs. Use isolated
   `tools/dev/run-local --offline` states. Fixed `brynknot-v1` walking routes use initialized
@@ -100,8 +100,10 @@
   separate from camera structure and no visual change may disclose hidden
   gameplay state or radiance source identity.
 - [`doc/MAP_GEOMETRY.md`](doc/MAP_GEOMETRY.md) is the design for offering the
-  authored geometry around a player to clients that ask for it. It is accepted but not
-  implemented; the desktop client and MAP2 stay as they are.
+  authored geometry around a player to clients that ask for it. Pieces are built,
+  stored and checked, but no protocol offers them yet; the desktop client and MAP2 stay
+  as they are. `map_geometry_choose()` is the only place that decides what a piece
+  may disclose, and a piece is read from the map file, never from the running map.
   By decision its pieces name the place, strength and color of authored
   room lights on the system layer; no other hidden light source may be named.
 

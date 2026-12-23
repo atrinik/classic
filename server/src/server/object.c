@@ -1930,6 +1930,174 @@ void object_update_speed(object *op) {
     }
 }
 
+/** Create the parts of a multi-part object that has none yet. */
+static void object_create_tails(object *op) {
+    if (op->head == NULL && op->arch->more != NULL && op->more == NULL) {
+        object *prev = op;
+        for (archetype_t *at = op->arch->more; at != NULL; at = at->more) {
+            object *tail = arch_to_object(at);
+
+            tail->type = op->type;
+            tail->layer = op->layer;
+            tail->sub_layer = op->sub_layer;
+
+            tail->head = op;
+            prev->more = tail;
+
+            prev = tail;
+        }
+
+        SET_OR_CLEAR_MULTI_FLAG(op, FLAG_SYS_OBJECT);
+        SET_OR_CLEAR_MULTI_FLAG(op, FLAG_NO_APPLY);
+        SET_OR_CLEAR_MULTI_FLAG(op, FLAG_IS_INVISIBLE);
+        SET_OR_CLEAR_MULTI_FLAG(op, FLAG_IS_ETHEREAL);
+        SET_OR_CLEAR_MULTI_FLAG(op, FLAG_CAN_PASS_THRU);
+        SET_OR_CLEAR_MULTI_FLAG(op, FLAG_FLYING);
+        SET_OR_CLEAR_MULTI_FLAG(op, FLAG_BLOCKSVIEW);
+
+        SET_OR_CLEAR_MULTI_FLAG_IF_CLONE(op, FLAG_NO_PASS);
+        SET_OR_CLEAR_MULTI_FLAG_IF_CLONE(op, FLAG_BLOCKSVIEW);
+    }
+}
+
+/** Stack an object into a space: on top of its own layer and sub-layer. */
+static void object_link_space(object *op, MapSpace *msp) {
+    if (op->layer != 0) {
+        object *top = GET_MAP_SPACE_LAYER(msp, op->layer, op->sub_layer);
+        if (top == NULL) {
+            for (int layer = op->layer; layer <= NUM_LAYERS && top == NULL; layer++) {
+                for (int sub_layer = op->sub_layer; sub_layer < NUM_SUB_LAYERS && top == NULL;
+                     sub_layer++) {
+                    top = GET_MAP_SPACE_LAYER(msp, layer, sub_layer);
+                }
+            }
+        }
+
+        SET_MAP_SPACE_LAYER(msp, op->layer, op->sub_layer, op);
+
+        if (top != NULL) {
+            if (top->below != NULL) {
+                top->below->above = op;
+            } else {
+                SET_MAP_SPACE_FIRST(msp, op);
+            }
+
+            op->below = top->below;
+            top->below = op;
+            op->above = top;
+        } else {
+            top = GET_MAP_SPACE_LAST(msp);
+            if (top != NULL) {
+                top->above = op;
+                op->below = top;
+            } else {
+                SET_MAP_SPACE_FIRST(msp, op);
+            }
+
+            SET_MAP_SPACE_LAST(msp, op);
+        }
+    } else {
+        /* Easy chaining */
+        object *top = GET_MAP_SPACE_FIRST(msp);
+        if (top != NULL) {
+            top->below = op;
+            op->above = top;
+        } else {
+            SET_MAP_SPACE_LAST(msp, op);
+        }
+
+        SET_MAP_SPACE_FIRST(msp, op);
+    }
+}
+
+/** Take an object out of its space's stack. */
+static void object_unlink_space(object *op, MapSpace *msp) {
+    /* If this is the base layer object, we assign the next object
+     * to be it if it is from same layer and sub-layer. */
+    if (op->layer != 0 && GET_MAP_SPACE_LAYER(msp, op->layer, op->sub_layer) == op) {
+        if (op->above != NULL && op->above->layer == op->layer &&
+            op->above->sub_layer == op->sub_layer) {
+            SET_MAP_SPACE_LAYER(msp, op->layer, op->sub_layer, op->above);
+        } else {
+            SET_MAP_SPACE_LAYER(msp, op->layer, op->sub_layer, NULL);
+        }
+    }
+
+    /* Link the object above us. */
+    if (op->above != NULL) {
+        op->above->below = op->below;
+    } else {
+        /* Assign below as last one. */
+        SET_MAP_SPACE_LAST(msp, op->below);
+    }
+
+    /* Relink the object below us, if there is one. */
+    if (op->below != NULL) {
+        op->below->above = op->above;
+    } else {
+        /* First object goes on above it. */
+        SET_MAP_SPACE_FIRST(msp, op->above);
+    }
+
+    op->above = NULL;
+    op->below = NULL;
+    op->env = NULL;
+}
+
+void object_place_authored(object *op, mapstruct *m) {
+    HARD_ASSERT(m->authored_copy);
+    HARD_ASSERT(op->head == NULL);
+    object_create_tails(op);
+    for (object *part = op; part != NULL; part = part->more) {
+        if (part != op) {
+            part->x = op->x + part->arch->clone.x;
+            part->y = op->y + part->arch->clone.y;
+            part->sub_layer = op->sub_layer;
+        }
+        bool inside = part->x >= 0 && part->y >= 0 && part->x < MAP_WIDTH(m) &&
+                      part->y < MAP_HEIGHT(m);
+        part->map = inside ? m : NULL;
+        if (inside) {
+            object_link_space(part, GET_MAP_SPACE_PTR(m, part->x, part->y));
+            CLEAR_FLAG(part, FLAG_REMOVED);
+        }
+    }
+}
+
+/** Make an object and all it contains inert, so that no type is told of its
+ * end that was never told of its beginning. The exception is an ambient sound,
+ * whose rules are allocated while it is read and which frees nothing else. */
+static void object_forget_type(object *op) {
+    if (op->type != SOUND_AMBIENT) {
+        op->type = MISC_OBJECT;
+    }
+    CLEAR_FLAG(op, FLAG_IS_LINKED);
+    for (object *item = op->inv; item != NULL; item = item->below) {
+        object_forget_type(item);
+    }
+}
+
+void object_destroy_authored(object *op) {
+    HARD_ASSERT(op != NULL);
+    HARD_ASSERT(op->head == NULL);
+    for (object *part = op; part != NULL; part = part->more) {
+        object_forget_type(part);
+        if (!QUERY_FLAG(part, FLAG_REMOVED)) {
+            object_unlink_space(part, GET_MAP_SPACE_PTR(part->map, part->x, part->y));
+            SET_FLAG(part, FLAG_REMOVED);
+        }
+        part->map = NULL;
+    }
+    object_destroy(op);
+}
+
+int32_t object_floor_light(const object *op) {
+    return QUERY_FLAG(op, FLAG_IS_FLOOR) && !QUERY_FLAG(op, FLAG_NO_PASS) &&
+                   !QUERY_FLAG(op, FLAG_PASS_THRU) && !QUERY_FLAG(op, FLAG_DOOR_CLOSED)
+               ? op->last_sp
+               : 0;
+}
+
 /**
  * Updates the various map square flags and values depending on 'action'.
  *
@@ -1976,7 +2144,7 @@ void object_update(object *op, int action) {
         } else if (QUERY_FLAG(op, FLAG_IS_FLOOR)) {
             /* Floors define our node - force an update. */
             newflags |= P_NEED_UPDATE;
-            msp->light_value += op->last_sp;
+            msp->light_value += object_floor_light(op);
         } else {
             if (op->type == CHECK_INV) {
                 newflags |= P_CHECK_INV;
@@ -2528,38 +2696,8 @@ void object_remove(object *op, int flags) {
             }
             light_batch_flush();
         }
-        /* If this is the base layer object, we assign the next object
-         * to be it if it is from same layer and sub-layer. */
         MapSpace *msp = GET_MAP_SPACE_PTR(op->map, op->x, op->y);
-
-        if (op->layer != 0 && GET_MAP_SPACE_LAYER(msp, op->layer, op->sub_layer) == op) {
-            if (op->above != NULL && op->above->layer == op->layer &&
-                op->above->sub_layer == op->sub_layer) {
-                SET_MAP_SPACE_LAYER(msp, op->layer, op->sub_layer, op->above);
-            } else {
-                SET_MAP_SPACE_LAYER(msp, op->layer, op->sub_layer, NULL);
-            }
-        }
-
-        /* Link the object above us. */
-        if (op->above != NULL) {
-            op->above->below = op->below;
-        } else {
-            /* Assign below as last one. */
-            SET_MAP_SPACE_LAST(msp, op->below);
-        }
-
-        /* Relink the object below us, if there is one. */
-        if (op->below != NULL) {
-            op->below->above = op->above;
-        } else {
-            /* First object goes on above it. */
-            SET_MAP_SPACE_FIRST(msp, op->above);
-        }
-
-        op->above = NULL;
-        op->below = NULL;
-        op->env = NULL;
+        object_unlink_space(op, msp);
 
         if (op->map->in_memory != MAP_SAVING) {
             msp->update_tile++;
@@ -2603,32 +2741,7 @@ object *object_insert_map(object *op, mapstruct *m, object *originator, int flag
         return op;
     }
 
-    if (op->head == NULL && op->arch->more != NULL && op->more == NULL) {
-        object *prev = op;
-        for (archetype_t *at = op->arch->more; at != NULL; at = at->more) {
-            object *tail = arch_to_object(at);
-
-            tail->type = op->type;
-            tail->layer = op->layer;
-            tail->sub_layer = op->sub_layer;
-
-            tail->head = op;
-            prev->more = tail;
-
-            prev = tail;
-        }
-
-        SET_OR_CLEAR_MULTI_FLAG(op, FLAG_SYS_OBJECT);
-        SET_OR_CLEAR_MULTI_FLAG(op, FLAG_NO_APPLY);
-        SET_OR_CLEAR_MULTI_FLAG(op, FLAG_IS_INVISIBLE);
-        SET_OR_CLEAR_MULTI_FLAG(op, FLAG_IS_ETHEREAL);
-        SET_OR_CLEAR_MULTI_FLAG(op, FLAG_CAN_PASS_THRU);
-        SET_OR_CLEAR_MULTI_FLAG(op, FLAG_FLYING);
-        SET_OR_CLEAR_MULTI_FLAG(op, FLAG_BLOCKSVIEW);
-
-        SET_OR_CLEAR_MULTI_FLAG_IF_CLONE(op, FLAG_NO_PASS);
-        SET_OR_CLEAR_MULTI_FLAG_IF_CLONE(op, FLAG_BLOCKSVIEW);
-    }
+    object_create_tails(op);
 
     /* Attempt to fall down through empty map squares onto maps below, but
      * only if the object is not a player or the player doesn't have collision
@@ -2742,52 +2855,7 @@ object *object_insert_map(object *op, mapstruct *m, object *originator, int flag
         light_map_unlink_flush();
         light_batch_flush();
     }
-    if (op->layer != 0) {
-        object *top = GET_MAP_SPACE_LAYER(msp, op->layer, op->sub_layer);
-        if (top == NULL) {
-            for (int layer = op->layer; layer <= NUM_LAYERS && top == NULL; layer++) {
-                for (int sub_layer = op->sub_layer; sub_layer < NUM_SUB_LAYERS && top == NULL;
-                     sub_layer++) {
-                    top = GET_MAP_SPACE_LAYER(msp, layer, sub_layer);
-                }
-            }
-        }
-
-        SET_MAP_SPACE_LAYER(msp, op->layer, op->sub_layer, op);
-
-        if (top != NULL) {
-            if (top->below != NULL) {
-                top->below->above = op;
-            } else {
-                SET_MAP_SPACE_FIRST(msp, op);
-            }
-
-            op->below = top->below;
-            top->below = op;
-            op->above = top;
-        } else {
-            top = GET_MAP_SPACE_LAST(msp);
-            if (top != NULL) {
-                top->above = op;
-                op->below = top;
-            } else {
-                SET_MAP_SPACE_FIRST(msp, op);
-            }
-
-            SET_MAP_SPACE_LAST(msp, op);
-        }
-    } else {
-        /* Easy chaining */
-        object *top = GET_MAP_SPACE_FIRST(msp);
-        if (top != NULL) {
-            top->below = op;
-            op->above = top;
-        } else {
-            SET_MAP_SPACE_LAST(msp, op);
-        }
-
-        SET_MAP_SPACE_FIRST(msp, op);
-    }
+    object_link_space(op, msp);
 
     /* Publish mutations before object callbacks can perform sight queries. */
     los_publication_changed();
@@ -3086,7 +3154,7 @@ object *object_insert_into(object *op, object *where, int flag) {
 
     /* Update living objects if inside living object. */
     object *env = object_get_env(op);
-    if (env != op && IS_LIVE(env) && env->map != NULL) {
+    if (env != op && IS_LIVE(env) && env->map != NULL && !env->map->authored_copy) {
         living_update(env);
     }
 

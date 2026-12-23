@@ -1,8 +1,9 @@
 # Map geometry for the area around the player
 
-Status: accepted design, 2026-12-23. Nothing here is implemented yet. The wire layouts
-below are the contract for a client's author; a change to them during implementation
-is made here first.
+Status: accepted design, 2026-12-23. The server can build, store and check pieces
+(`map_geometry.c`), but nothing uses them yet: there is no protocol and no area. The
+wire layouts below are the contract for a client's author; a change to them during
+implementation is made here first.
 
 ## Decisions by the maintainer
 
@@ -56,10 +57,12 @@ The desktop client does not use any of this, and its packets do not change.
 
 ## Measurements
 
-Measured 2026-12-23 at commit `7151d96fe` with content 1.42.0, in a throwaway
-optimized build (Ryzen 9 9950X3D, server alone, other programs running on the
-machine). The object record was the one below; the cell record had 2 bytes of
-structure instead of 4, so final sizes will be slightly larger.
+Measured 2026-12-23 with content 1.42.0 in optimized builds (Ryzen 9 9950X3D, server
+alone, other programs running on the machine). The present cost and the comparison of
+grids come from a throwaway probe at commit `7151d96fe`. Its cell record had 2 bytes of
+structure instead of 4. All else about pieces and areas is measured on the
+implementation; `--map_geometry_check` prints it again (see
+[README](../README.md)).
 
 ### The present cost, per player
 
@@ -79,6 +82,8 @@ A tick is 125 ms, so 32 × 32 costs a walking player about 3.5 % of one tick.
 
 ### Pieces
 
+Sizes in the probe, by the grid the world is cut into:
+
 | Grid | Pieces | Deflated, whole world | Largest piece |
 | --- | --- | --- | --- |
 | 8 × 8 | 32,623 | 3.8 MB | 0.6 kB |
@@ -87,13 +92,17 @@ A tick is 125 ms, so 32 × 32 costs a walking player about 3.5 % of one tick.
 | 24 × 24 | 3,652 | 1.7 MB | 3.0 kB |
 
 There are 3638 maps. 3600 are 24 × 24, six are larger, and the largest is
-45 × 47. **One piece is therefore one whole map.** Smaller pieces cost more
+45 × 47 tiles. **One piece is therefore one whole map.** Smaller pieces cost more
 bytes and more bookkeeping and save nothing.
 
-| Work for one map | p50 | p95 | max |
-| --- | --- | --- | --- |
-| Read the file | 0.07 ms | 0.17 ms | 0.5 ms |
-| Encode, deflate and digest | 0.08 ms | 0.17 ms | 0.8 ms |
+The implementation, over all 3638 maps, all of which are offered:
+
+| One map | p50 | p95 | max | Whole world |
+| --- | --- | --- | --- | --- |
+| Piece before compression | 0.7 kB | 3.8 kB | 11.0 kB | 4.6 MB |
+| Piece, deflated | 0.3 kB | 1.2 kB | 3.4 kB | 1.6 MB |
+| Read the file | 0.13 ms | 0.24 ms | 1.0 ms | 0.49 s |
+| Read, encode, deflate and digest | 0.19 ms | 0.39 ms | 1.4 ms | 0.75 s |
 
 ### An area
 
@@ -102,11 +111,11 @@ Computed for a player on each of the 3638 maps, over all 13 levels:
 | Distance from the edge of the player's map | 32 or 48 tiles | 64 tiles |
 | --- | --- | --- |
 | Maps, p50 / p95 / max | 25 / 66 / 94 | 49 / 110 / 145 |
-| Pieces, deflated, p50 / p95 / max | 8 / 47 / 58 kB | 16 / 80 / 93 kB |
-| New pieces when crossing into a linked map, p50 / p95 / max | 2.7 / 12.5 / 38 kB | 3.9 / 16.4 / 72 kB |
+| Pieces, deflated, p50 / p95 / max | 7 / 44 / 56 kB | 14 / 75 / 88 kB |
+| New pieces when crossing into a linked map, p50 / p95 / max | 2.3 / 11.7 / 35 kB | 3.3 / 15.3 / 67 kB |
 | The list of maps, sent on each crossing, p50 / p95 / max | 1.3 / 3.4 / 4.8 kB | 2.5 / 5.6 / 7.4 kB |
 
-Entering the game with the largest area costs as many bytes as about 18 steps of
+Entering the game with the largest area costs as many bytes as about 17 steps of
 MAP2 today. Crossing into the next map, at least 24 steps apart when walking on,
 usually costs about one.
 
@@ -119,7 +128,7 @@ not listed, including any type added later, stays out.
 | --- | --- |
 | Its type is in the table below | An allowlist fails closed |
 | It cannot be picked up, on any layer but living (6) and system (0) | Items and creatures stay with MAP2 |
-| It is not invisible, and not hidden except on the wall layer, where hidden means a roof | Invisible and hidden objects are secrets |
+| It is not invisible, and not hidden except on the wall layer, where hidden means a roof. Every part of a hidden object is hidden | Invisible and hidden objects are secrets |
 | No script decides per viewer whether it is shown (`EVENT_ASK_SHOW`) | The answer depends on the player |
 
 | Type | Examples | In the world |
@@ -159,6 +168,10 @@ A piece never says:
 - where an exit leads, whether it is usable, or whether a door is locked;
 - names, texts, scripts, connections, traps, spawn points, sounds or regions.
 
+Two numbers of a tile, base light and support height, are those MAP2 sends for it and
+so count floor objects the rules leave out as well. No current map
+has a hidden or invisible floor.
+
 The map files are public in `atrinik/content`, so an area discloses nothing a
 determined player cannot already look up. The limits here keep the game itself
 from pointing it out.
@@ -189,8 +202,8 @@ from pointing it out.
 - The server sends one player at most 16 KiB of pieces per tick, whatever is
   asked.
 - Reading and encoding is limited to 8 maps per tick for the whole server, about
-  1.5 ms. Every map is read at most once per server run, so the whole world costs
-  about 0.6 s and 2 MB in total.
+  1.6 ms. Every map is read at most once per server run, so the whole world costs
+  about 0.8 s and 5 MB in total.
 
 The corner of the widest view is about 52 tiles away, so 64 covers it with a margin.
 
@@ -330,7 +343,8 @@ the same name.
 A multi-part object carries its picture on its head only: the lowest part number it
 has, normally 0. The head is always in the piece of the map that holds the object.
 Its other parts are present with face 0, except those that fall on a neighbouring
-map, which are left out. The part byte holds the shape in its high and the part
+map, which are left out. (The game does not place an object that reaches over an edge
+without a neighbour. A piece would show it; no current map has one.) The part byte holds the shape in its high and the part
 number in its low four bits. Parts are numbered row by row, x fastest, so part `n`
 of a shape `w` wide lies at `(n mod w, n div w)` from part 0:
 
@@ -357,7 +371,7 @@ tile's position minus the player's:
 | Field | Type | Meaning |
 | --- | --- | --- |
 | count | `uint8` | layer entries, 0..49 |
-| structure | `uint32` | bits 0..17 of the closure value of CLIENT_CELESTIAL.md, for all objects of the tile in the piece; other bits zero |
+| structure | `uint32` | bits 0..17 of the closure value of CLIENT_CELESTIAL.md, for all objects of the tile in the piece; other bits zero. Bit 15 is always set, also on a tile without entries |
 | occluder | 5 bytes | as `MAP2_FLAG_EXT_OCCLUDER`, with bits 8..13 (faces closed for this viewer) always zero |
 | base light | `int16` | signed Q4.11, as MAP2's scalar light of a tile |
 | support height | `int16` | as MAP2's |
@@ -449,14 +463,15 @@ it. This is the same choice as for doors.
   offered.
 - The builder uses the object loader in its `MAP_STYLE` mode, which skips type
   initialisation: the normal mode would register every beacon a second time. The
-  matching clean-up must be skipped too. `object_destroy()` always runs it, and would
-  take the beacon of the loaded map out of the global table. The builder therefore
-  gets a way to free objects that were only read.
-- Nothing is inserted into a running map, no map becomes known to the game, and
-  neither the sight nor the light caches are touched. Today's header reader creates a
-  registered map (`map_constructor()`), and the helpers for structure and base light
-  need a loaded one. The first pull request therefore separates reading a header
-  into plain data, deriving links, and those helpers from the registered map.
+  matching clean-up is skipped too. `object_destroy()` always runs it, and would
+  take the beacon of the loaded map out of the global table, so objects that were
+  only read are freed by `object_destroy_authored()`.
+- `map_read_authored()` reads a file into a private map structure marked
+  `authored_copy`. It is in no list, linked to no other map and freed as soon as the
+  piece is encoded. The mark makes the header reader skip what would tell the
+  running game: map registration, looking up linked maps, and marking cached sight and
+  light as out of date. Stacking objects, structure, base light and support height
+  use the same code as for a running map, so the two cannot drift apart.
 - Profile inputs are evaluated by region instead of by loaded map.
 - The loader is not thread-safe, so this happens on the server thread under the
   limit above.
@@ -472,7 +487,7 @@ it. This is the same choice as for doors.
 | --- | --- | --- | --- |
 | Server time for a step, 32 × 32, p50 | 4.3 ms | the same, plus well under 0.1 ms when crossing into another map | under 1 ms, to be measured |
 | Bytes a step, p50 | 5.7 kB | the same, plus about 0.3 kB on average | to be measured |
-| Memory | | about 2 MB for the world, 4 KiB a player | the same |
+| Memory | | about 5 MB for the world, 4 KiB a player | the same |
 
 So this step costs almost nothing, and saves nothing yet.
 
@@ -515,12 +530,13 @@ own design.
 | Live pieces, but only for loaded maps | A piece would show whether another player is near |
 | Pieces of 8 or 16 tiles | More bytes and more bookkeeping, see above |
 | A new QUIC stream kind like face batches | Useful for large transfers. An area is at most 100 kB, and the game stream gives ordering for free and works through the web gateway unchanged |
-| The whole world as one download | Simple and only 1.7 MB, but every browser would fetch it again after each content release, and the requirement is the area around the player |
-| Building all pieces when the server starts | Also possible (0.6 s). Building on demand keeps test servers fast and needs only a small limit |
+| The whole world as one download | Simple and only 1.6 MB, but every browser would fetch it again after each content release, and the requirement is the area around the player |
+| Building all pieces when the server starts | Also possible (0.8 s). Building on demand keeps test servers fast and needs only a small limit |
 
 ## Tests
 
-- **Every map of the content release** (offline, like the content benchmark):
+- **Every map of the content release** (`server-map-geometry`, an offline mode like the
+  content benchmark):
   build each piece, decode it, and compare it with a freshly loaded map: the same
   top object per layer after the rules, occluder, structure, base light and support
   height. Any object in a piece that breaks a rule fails the test.
@@ -542,17 +558,15 @@ own design.
 
 ## Pull requests
 
-1. **Store and format.** No protocol and no change for players.
-   - Reading a map header, deriving its links, and the structure and base light of a
-     tile are separated from registered, loaded maps, without changing what they give.
-   - `map_geometry.c`: reading a map's objects without side effects, the rules, encoder,
-     compression, digest and store, with the one function that says whether an object is
-     geometry.
-   - The unit fixtures, the check over every map, a decoder for the tests, and the
-     measurement, as an offline mode beside the content benchmark.
-   - Done when every map of the content release passes the check, the desktop client's
-     packets on the walking route are unchanged, and the sizes and times above are
-     replaced by the real ones.
+1. **Store and format** (implemented). No protocol and no change for players.
+   - `map_read_authored()`: a map file without side effects.
+   - `map_geometry.c`: the rules, with the one function that says whether an object is
+     geometry (`map_geometry_choose()`), encoder, compression, digest and store.
+   - `map_geometry_check.c`: a strict decoder and `--map_geometry_check`, which compares
+     every map's piece with the loaded map and measures it. All 3638 maps pass.
+   - The desktop client's packets on the walking route were compared before and after,
+     with creatures acting and a fixed random seed: all 5,433 packets of the 17 × 17
+     view and all 5,467 of the 32 × 32 view are identical.
 2. **Protocol.** Capability bit, commands, area, limits, celestial slots, setting
    and metrics. After its release the web client can use it.
 3. **Step 4**, with a design of its own first.

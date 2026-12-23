@@ -269,6 +269,22 @@ static uint32_t closure_class(uint16_t coefficient) {
     }
 }
 
+/** The class and aperture bits of face i, given its coefficient. */
+static uint32_t closure_face_value(const celestial_closure_accumulator_t *accumulator, size_t i,
+                                   uint16_t coefficient) {
+    uint8_t face = (uint8_t)(1U << i);
+    /* A sent view blocker makes every unauthored cardinal face opaque,
+     * as P_BLOCKSVIEW does for gameplay, from sent objects only. */
+    if ((accumulator->found & face) == 0 && face != CELESTIAL_FACE_DOWN && accumulator->blocker) {
+        coefficient = 0;
+    }
+    uint32_t value = closure_class(coefficient) << CELESTIAL_CLOSURE_CLASS_SHIFT(i);
+    if ((accumulator->aperture & face) != 0) {
+        value |= CELESTIAL_CLOSURE_APERTURE(i);
+    }
+    return value;
+}
+
 /**
  * The static downward face of a cell, from the objects MAP2 selects for it
  * (one per layer and sub-layer, an invisible one replaced as MAP2 replaces
@@ -342,6 +358,22 @@ static uint16_t closure_static_down(mapstruct *map, int x, int y, const object *
     return coefficient;
 }
 
+uint32_t celestial_closure_authored_value(const celestial_closure_accumulator_t *accumulator,
+                                          mapstruct *map, int x, int y) {
+    uint32_t value = CELESTIAL_CLOSURE_IN;
+    for (size_t i = 0; i < arraysize(accumulator->coefficient); i++) {
+        value |= closure_face_value(accumulator, i, accumulator->coefficient[i]);
+    }
+    spatial_cell cell = {.map = map, .x = x, .y = y};
+    if (spatial_cell_cover(&cell) == CELESTIAL_SCALE) {
+        value |= CELESTIAL_CLOSURE_COVER_OPEN;
+    }
+    if (celestial_sky_exit(&cell)) {
+        value |= CELESTIAL_CLOSURE_SKY_EXIT;
+    }
+    return value;
+}
+
 uint32_t celestial_closure_cell_value(const celestial_closure_accumulator_t *accumulator,
                                       mapstruct *map, int x, int y, const object *viewer, int ax,
                                       int ay, uint8_t in_window) {
@@ -358,16 +390,7 @@ uint32_t celestial_closure_cell_value(const celestial_closure_accumulator_t *acc
                 value |= CELESTIAL_CLOSURE_APERTURE(i);
             }
         }
-        /* A sent view blocker makes every unauthored cardinal face opaque,
-         * as P_BLOCKSVIEW does for gameplay, from sent objects only. */
-        if ((accumulator->found & face) == 0 && face != CELESTIAL_FACE_DOWN &&
-            accumulator->blocker) {
-            coefficient = 0;
-        }
-        value |= closure_class(coefficient) << CELESTIAL_CLOSURE_CLASS_SHIFT(i);
-        if ((accumulator->aperture & face) != 0) {
-            value |= CELESTIAL_CLOSURE_APERTURE(i);
-        }
+        value |= closure_face_value(accumulator, i, coefficient);
     }
     spatial_cell cell = {.map = map, .x = x, .y = y};
     if (spatial_cell_light_face(&cell, 0, 0, 1, NULL) == CELESTIAL_SCALE) {

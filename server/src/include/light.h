@@ -178,6 +178,13 @@ extern uint32_t celestial_closure_cell_value(const celestial_closure_accumulator
                                              mapstruct *map, int x, int y, const object *viewer,
                                              int ax, int ay, uint8_t in_window);
 
+/** Bits 0 to 17 of a closure value from the accumulated objects and the cell's
+ * own map alone, whoever looks and whatever is resident: the faces, the
+ * virtual cover, and the sky exit, which no map with an upper link has. */
+extern uint32_t
+celestial_closure_authored_value(const celestial_closure_accumulator_t *accumulator,
+                                 mapstruct *map, int x, int y);
+
 /** Whether MAP2 shows a FLAG_DRAW_DIRECTION object at window position ax,
  * ay to the viewer; true for every other object. */
 extern bool map2_direction_shown(const object *op, const object *viewer, int ax, int ay);
