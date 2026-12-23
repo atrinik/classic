@@ -64,6 +64,41 @@ START_TEST(test_worsening_disease_slows_more_and_more) {
 }
 END_TEST
 
+START_TEST(test_worsening_disease_never_turns_into_a_bonus) {
+    mapstruct *map;
+    object *pl;
+    check_setup_env_pl(&map, &pl);
+
+    /* The one disease in the game that gets worse. */
+    object *disease = object_insert_into(arch_get("leprosy"), pl, 0);
+    ck_assert_int_gt(disease->stats.ac, 0);
+    disease->last_eat = -1;
+    OBJECT_METHODS(DISEASE)->process_func(disease);
+    object *symptom = NULL;
+    FOR_INV_PREPARE(pl, tmp) {
+        if (tmp->type == SYMPTOM) {
+            symptom = tmp;
+        }
+    }
+    FOR_INV_FINISH();
+    ck_assert_ptr_nonnull(symptom);
+    symptom->stats.Str = -1;
+
+    int strength = -1, food = 0;
+    for (int i = 0; i < 100; i++) {
+        OBJECT_METHODS(DISEASE)->process_func(disease);
+        ck_assert_int_le(symptom->stats.Str, strength);
+        ck_assert_int_le(symptom->stats.food, food);
+        strength = symptom->stats.Str;
+        food = symptom->stats.food;
+        if (i == 0) {
+            symptom->stats.Str = strength = -20;
+        }
+    }
+    ck_assert_int_eq(strength, -127);
+}
+END_TEST
+
 START_TEST(test_harmless_disease_does_not_hide_a_slowdown) {
     mapstruct *map;
     object *pl;
@@ -132,6 +167,7 @@ static Suite *suite(void) {
     tcase_add_checked_fixture(tc_core, check_test_setup, check_test_teardown);
     suite_add_tcase(s, tc_core);
     tcase_add_test(tc_core, test_worsening_disease_slows_more_and_more);
+    tcase_add_test(tc_core, test_worsening_disease_never_turns_into_a_bonus);
     tcase_add_test(tc_core, test_harmless_disease_does_not_hide_a_slowdown);
     tcase_add_test(tc_core, test_only_a_player_casting_the_cure_earns_experience);
 
