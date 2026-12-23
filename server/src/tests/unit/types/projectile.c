@@ -994,6 +994,59 @@ START_TEST(test_returning_missile_leaves_other_missiles) {
 }
 END_TEST
 
+START_TEST(test_returning_missile_is_not_readied_like_those_it_joined) {
+    mapstruct *map;
+    object *pl;
+    check_setup_env_pl(&map, &pl);
+    CONTR(pl)->cs->state = ST_PLAYING;
+    object *victim = player_get_dummy("Other archer", NULL);
+    object_remove(victim, 0);
+    victim->x = pl->x + 1;
+    victim->y = pl->y;
+    victim = object_insert_map(victim, map, NULL, 0);
+
+    object *pile = NULL;
+    for (int i = 0; i < 2; i++) {
+        object *arrow = projectile_test_arrow(map, pl, victim, 3, SK_BOW_ARCHERY);
+        SET_FLAG(arrow, FLAG_STAND_STILL);
+        arrow->last_eat = 0;
+        object_remove(arrow, 0);
+        arrow = object_insert_into(arrow, victim, 0);
+        ck_assert_ptr_eq(arrow->env, victim);
+        if (i == 0) {
+            SET_FLAG(pl, FLAG_FLYING);
+            pile = object_projectile_stop(arrow, OBJECT_PROJECTILE_STOP_HIT);
+            CLEAR_FLAG(pl, FLAG_FLYING);
+            ck_assert_ptr_nonnull(pile);
+            pile->nrof = 40;
+            SET_FLAG(pile, FLAG_APPLIED);
+        } else {
+            ck_assert_ptr_null(object_projectile_stop(arrow, OBJECT_PROJECTILE_STOP_HIT));
+        }
+    }
+
+    object *caught = NULL, *left = NULL;
+    FOR_INV_PREPARE(pl, tmp) {
+        if (tmp->type == ARROW) {
+            caught = tmp;
+        }
+    }
+    FOR_INV_FINISH();
+    FOR_INV_PREPARE(victim, tmp) {
+        if (tmp->type == ARROW) {
+            left = tmp;
+        }
+    }
+    FOR_INV_FINISH();
+    ck_assert_ptr_nonnull(caught);
+    ck_assert_uint_eq(caught->nrof, 1);
+    ck_assert(!QUERY_FLAG(caught, FLAG_APPLIED));
+    ck_assert_ptr_nonnull(left);
+    ck_assert_uint_eq(left->nrof, 40);
+    ck_assert(QUERY_FLAG(left, FLAG_APPLIED));
+}
+END_TEST
+
 START_TEST(test_missile_without_a_near_owner_or_the_mark_stays) {
     mapstruct *map, *away;
     object *pl;
@@ -1051,6 +1104,7 @@ static Suite *suite(void) {
     tcase_add_test(tc_core, test_archery_blocked_and_lethal_impact_ordering);
     tcase_add_test(tc_core, test_returning_missile_comes_back_from_target_and_ground);
     tcase_add_test(tc_core, test_returning_missile_leaves_other_missiles);
+    tcase_add_test(tc_core, test_returning_missile_is_not_readied_like_those_it_joined);
     tcase_add_test(tc_core, test_missile_without_a_near_owner_or_the_mark_stays);
     return s;
 }

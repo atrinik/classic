@@ -2719,6 +2719,10 @@ static void pick_up_object(object *pl, object *op, object *tmp, int nrof, int no
     }
 
     tmp = get_pickup_object(pl, tmp, nrof);
+    /* A missile that landed among those another player has readied. */
+    if (tmp->type == ARROW && source_root != pl) {
+        CLEAR_FLAG(tmp, FLAG_APPLIED);
+    }
     if (custody_transfer) {
         object_custody_apply(tmp, &custody);
     }
