@@ -45,6 +45,7 @@
 #include <access_attempt.h>
 #include <book.h>
 #include <client.h>
+#include <client_celestial.h>
 #include <client_command_queue.h>
 #include <client_socket.h>
 #include <commands.h>
@@ -55,8 +56,10 @@
 #include <party.h>
 #include <resources.h>
 #include <server_files.h>
+#include <settings.h>
 #include <sound.h>
 #include <main.h>
+#include <map.h>
 #include <player.h>
 #include <toolkit/datetime.h>
 #include <toolkit/packet.h>
@@ -165,6 +168,118 @@ bool client_command_dispatch_test(uint8_t *data, size_t len) {
 
 bool client_command_retry_test_pending(void) {
     return deferred_command != NULL;
+}
+
+static char command_log_test_output[HUGE_BUF * 4];
+
+static void command_log_test_capture(const char *str) {
+    size_t used = strlen(command_log_test_output);
+    snprintf(command_log_test_output + used, sizeof(command_log_test_output) - used, "%s", str);
+}
+
+/** Dispatch a packet, less its last @p cut bytes, and compare the dispatcher's
+ * malformed-command report with the expected one; NULL expects no error at all. */
+static bool command_log_test_expect(packet_struct *packet, size_t cut, const char *expected) {
+    command_log_test_output[0] = '\0';
+    (void)client_command_dispatch(packet->data, packet->len - cut, NULL);
+    bool matched = expected != NULL ? strstr(command_log_test_output, expected) != NULL
+                                    : command_log_test_output[0] == '\0';
+    if (!matched) {
+        fprintf(stderr,
+                "command log test: expected %s, logged: %s\n",
+                expected != NULL ? expected : "nothing",
+                command_log_test_output);
+    }
+    return matched;
+}
+
+/** Append one half of an empty celestial publication to its command byte. */
+static bool command_log_test_celestial(packet_struct *packet, uint32_t generation) {
+    packet_writer_write_uint8(packet, CLIENT_CMD_CELESTIAL);
+    return celestial_protocol_write(packet, generation, 0, NULL, 0);
+}
+
+static bool command_log_test_structure(packet_struct *packet, uint32_t generation) {
+    celestial_closure_t closure;
+    int width = MAP_LOOK_TO_WIRE_SIZE(setting_get_int(OPT_CAT_MAP, OPT_MAP_WIDTH));
+    int height = MAP_LOOK_TO_WIRE_SIZE(setting_get_int(OPT_CAT_MAP, OPT_MAP_HEIGHT));
+    if (!celestial_closure_build(&closure, generation, width, height, NULL, 0)) {
+        return false;
+    }
+    packet_writer_write_uint8(packet, CLIENT_CMD_CELESTIAL_STRUCTURE);
+    bool written = celestial_closure_write(packet, &closure);
+    celestial_closure_free(&closure);
+    return written;
+}
+
+bool client_command_log_test(const char *settings_path) {
+    if (!settings_init_read_only(settings_path)) {
+        return false;
+    }
+    logger_set_filter_stdout("-all,+error");
+    logger_set_print_func(command_log_test_capture);
+    cpl.state = ST_PLAY;
+    client_celestial_reset();
+
+    /* An accepted pair is staged and logs no error; nor does its stale repeat,
+     * which is dropped but well formed. */
+    packet_struct *celestial = packet_new(0, 32, 0);
+    packet_struct *structure = packet_new(0, 32, 0);
+    bool success = command_log_test_celestial(celestial, 1);
+    success = command_log_test_structure(structure, 1) && success;
+    success = command_log_test_expect(celestial, 0, NULL) && success;
+    success = command_log_test_expect(structure, 0, NULL) && success;
+    success = client_celestial_publishable() && success;
+    success = command_log_test_expect(celestial, 0, NULL) && success;
+    success = command_log_test_expect(structure, 0, NULL) && success;
+
+    /* Truncated and overlong payloads are still reported. */
+    static const char bad_celestial[] =
+        "Rejected malformed celestial command: invalid encoding";
+    static const char bad_structure[] =
+        "Rejected malformed celestial_structure command: invalid encoding";
+    success = command_log_test_expect(celestial, 1, bad_celestial) && success;
+    success = command_log_test_expect(structure, 1, bad_structure) && success;
+    packet_writer_write_uint8(celestial, 0);
+    packet_writer_write_uint8(structure, 0);
+    success = command_log_test_expect(celestial, 0, bad_celestial) && success;
+    success = command_log_test_expect(structure, 0, bad_structure) && success;
+    packet_free(celestial);
+    packet_free(structure);
+    client_celestial_reset();
+
+    /* Member updates arrive whether or not the party list is shown. */
+    static const char bad_party[] = "Rejected malformed party command: truncated input";
+    packet_struct *party = packet_new(0, 32, 0);
+    packet_writer_write_uint8(party, CLIENT_CMD_PARTY);
+    packet_writer_write_uint8(party, CMD_PARTY_UPDATE);
+    packet_writer_write_cstring(party, "Member");
+    packet_writer_write_uint8(party, 100);
+    packet_writer_write_uint8(party, 100);
+    success = command_log_test_expect(party, 0, NULL) && success;
+    success = command_log_test_expect(party, 1, bad_party) && success;
+    packet_free(party);
+
+    party = packet_new(0, 32, 0);
+    packet_writer_write_uint8(party, CLIENT_CMD_PARTY);
+    packet_writer_write_uint8(party, CMD_PARTY_REMOVE_MEMBER);
+    packet_writer_write_cstring(party, "Member");
+    success = command_log_test_expect(party, 0, NULL) && success;
+    packet_free(party);
+
+    /* The server forwards a control application's whole teleport request. */
+    packet_struct *control = packet_new(0, 32, 0);
+    packet_writer_write_uint8(control, CLIENT_CMD_CONTROL);
+    packet_writer_write_cstring(control, "Application");
+    packet_writer_write_uint8(control, CMD_CONTROL_PLAYER);
+    packet_writer_write_uint8(control, CMD_CONTROL_PLAYER_TELEPORT);
+    packet_writer_write_cstring(control, "Member");
+    packet_writer_write_cstring(control, "/map");
+    packet_writer_write_uint16(control, 1);
+    packet_writer_write_uint16(control, 2);
+    success = command_log_test_expect(control, 0, NULL) && success;
+    packet_free(control);
+    return success;
 }
 #endif
 

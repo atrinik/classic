@@ -1380,6 +1380,8 @@ if (BUILD_TESTING)
 
     add_test(NAME client-region-exploration-integration COMMAND atrinik --region-exploration-test)
     add_test(NAME client-map-state-integration COMMAND atrinik --map-state-test)
+    add_test(NAME client-command-log COMMAND atrinik --command-log-test
+        "${CMAKE_CURRENT_SOURCE_DIR}/data/settings.txt")
 
     endif ()
 

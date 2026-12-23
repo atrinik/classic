@@ -1131,6 +1131,10 @@ int main(int argc, char *argv[]) {
         return client_book_edit_lifecycle_test() ? EXIT_SUCCESS : EXIT_FAILURE;
     }
 
+    if (argc == 3 && strcmp(argv[1], "--command-log-test") == 0) {
+        return client_command_log_test(argv[2]) ? EXIT_SUCCESS : EXIT_FAILURE;
+    }
+
     if (argc == 2 && strcmp(argv[1], "--map-state-test") == 0) {
         bool sparse = widget_map_sparse_state_test();
         bool transaction = widget_map_transaction_abort_test();

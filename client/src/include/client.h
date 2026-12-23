@@ -179,6 +179,9 @@ extern bool client_command_dispatch_test(uint8_t *data, size_t len);
 /** Whether an exact command envelope is retained for post-recovery replay. */
 extern bool client_command_retry_test_pending(void);
 
+/** Check which packets the production dispatcher reports as malformed. */
+extern bool client_command_log_test(const char *settings_path);
+
 /** Exercise the production recovery republish callback. */
 extern bool gpu_renderer_recovery_republish_test(void);
 #endif
