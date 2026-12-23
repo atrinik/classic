@@ -86,17 +86,18 @@ bytes and more bookkeeping and save nothing.
 
 ### An area
 
-Computed for a player on each of the 1417 maps that have more than three linked
-maps nearby, over all 13 levels:
+Computed for a player on each of the 3638 maps, over all 13 levels:
 
 | Distance from the edge of the player's map | 32 or 48 tiles | 64 tiles |
 | --- | --- | --- |
-| Maps, p50 / p95 / max | 18 / 44 / 71 | 30 / 73 / 87 |
-| Deflated bytes, p50 / p95 / max | 9 / 27 / 42 kB | 16 / 48 / 60 kB |
-| New bytes when crossing into a linked map, p50 / p95 / max | 1.5 / 7.5 / 23 kB | 1.7 / 9.2 / 28 kB |
+| Maps, p50 / p95 / max | 25 / 66 / 94 | 49 / 110 / 145 |
+| Pieces, deflated, p50 / p95 / max | 8 / 47 / 58 kB | 16 / 80 / 93 kB |
+| New pieces when crossing into a linked map, p50 / p95 / max | 2.7 / 12.5 / 38 kB | 3.9 / 16.4 / 72 kB |
+| The list of maps, sent on each crossing, p50 / p95 / max | 1.3 / 3.4 / 4.8 kB | 2.5 / 5.6 / 7.4 kB |
 
-Entering the game with the largest area costs as much as about ten steps of
-MAP2 today. Crossing into the next map usually costs less than one.
+Entering the game with the largest area costs as many bytes as about 18 steps of
+MAP2 today. Crossing into the next map, at least 24 steps apart when walking on,
+usually costs about one.
 
 ## What a piece holds
 
@@ -115,7 +116,7 @@ not listed, including any type added later, stays out.
 | `FLOOR`, `SHOP_FLOOR` | Ground, floors | about 1.8 million |
 | `WALL` | Walls, roofs, windows, fences, wall hangings | about 75,000 |
 | `MISC_OBJECT` | Trees, rocks, furniture, carpets, candles | about 150,000 |
-| `LIGHT_APPLY`, `LIGHT_SOURCE` | Wall torches, lamps | about 2,200 |
+| `LIGHT_APPLY`, `LIGHT_SOURCE` | Wall torches, lamps one can see | about 2,200 |
 | `DOOR`, `GATE` | Doors, gates, grates | about 1,300 |
 | `SIGN`, `HOLY_ALTAR`, `SAVEBED` | Signs, altars, beds | about 370 |
 
@@ -123,8 +124,18 @@ Fixed objects that do something are the first open choice: stairs, ladders and
 portals (`EXIT`, about 800), chests and other fixed containers (about 1,700),
 levers and switches (about 50). **Open.**
 
-Each map, layer and sub-layer keeps one object, the top one that passes the
-rules, as MAP2 does.
+*Room light.* Most authored light has no lamp to see: about 4,700 invisible
+`LIGHT_SOURCE` objects in 396 maps, 244 of which have no visible lamp at all.
+Without them such rooms are dark outside the MAP2 window and brighten when it
+reaches them. CLIENT_LIGHTING.md lets a hidden source be known only coarsely. The
+proposal is an exception for authored, fixed ones: a piece lists their place,
+strength and colour, but nothing else about them. **Open.** If the answer is no, the
+list stays empty and the uneven light remains a known limit.
+
+Each layer and sub-layer of a tile keeps one object. Going down from the top,
+invisible objects, creatures and things that can be picked up are passed over. The
+first other object decides: it is included if it passes the rules, and otherwise
+the place stays empty, so that no wall is drawn where a hole covers it.
 
 A piece never says:
 
@@ -140,11 +151,13 @@ from pointing it out.
 
 ## Which maps
 
-- Starting at the player's own map, tile links are followed in all ten
-  directions. A map belongs to the area when its rectangle is less than the
-  granted distance from the rectangle of the player's map, on levels -6 to +6
-  relative to it (the range MAP2 uses). The area so changes only when the
-  player's map does.
+- Starting at the player's own map, tile links are followed in all ten directions.
+  Most maps do not write their links down; the loader derives them from the
+  coordinates in the file name (`derive_map_filename_tiles()`), and the area uses
+  the same links. A link to a file that does not exist is no link. A map belongs to
+  the area when its rectangle is less than the granted distance from the rectangle
+  of the player's map, on levels -6 to +6 relative to it (the range MAP2 uses). The
+  area so changes only when the player's map does.
 - The first placement of a map on a level wins, nearest first. Three maps in the
   world have links that contradict each other; each map is placed once.
 - Only maps that come from the map files are offered. Private copies
@@ -207,17 +220,21 @@ First byte: action.
 | 1, get | `uint8` count 1..32, then `uint32` ids | Asks for pieces by the ids of the last `MAP_AREA` |
 
 "Set" is accepted while playing and may be repeated, for example when the player
-zooms out. An id that is not in the current area is answered with status 1, not
-punished: the area may have changed while the request was on its way. At most 256
-ids wait per player; repeated and further ones are dropped. Malformed payloads
-end the connection, like other malformed commands.
+zooms out. Every id asked for gets exactly one `MAP_PIECE`, in the order asked; an
+id already waiting is not queued twice and gets one answer. The answer has status 1
+if the id is not in the area when its turn comes, which is no fault: the area may
+have changed while the request was on its way. At most 256 ids wait per player; ids
+beyond that get status 1 at once, and may be asked for again. A malformed payload is
+logged and ignored, like other malformed game commands. As for them, sending the
+command before the player is in the game ends the connection.
 
 ### Server to client: `MAP_AREA`
 
 A complete list; it replaces the previous one. Coordinates belong to the
 player's map named by the last MAP packet of type 1 or 2 before it. It is sent
-after that packet, as soon as every map in it has been read (at most a second
-and a half for the largest area on a freshly started server).
+after that packet, as soon as every map in it has been read. That is normally the
+same tick. On a freshly started server the largest area takes up to 2.5 seconds, and
+longer while several players wait, because the limit is shared.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -229,16 +246,18 @@ and a half for the largest area on a freshly started server).
 | sky | `uint8` | 1 open, 2 a map is linked above, 3 sealed |
 | seams | `uint32` | two bits for each of the ten links, link 1 in the lowest: 0 no link, 1 light does not cross, 2 light crosses if the other side says so too |
 | slot | `uint8` | `CELESTIAL` profile slot, or 255 |
-| size | `uint32` | bytes of the piece before compression |
+| size | `uint32` | bytes of the piece before compression, at most 262,144 |
 | digest | 32 bytes | SHA-256 of the piece before compression |
 
 Link numbers: 1 north, 2 east, 3 south, 4 west, 5 north-east, 6 south-east,
 7 south-west, 8 north-west, 9 up, 10 down.
 
-After a MAP packet of type 2 and until the next `MAP_AREA`, a client can keep
-using the old list by shifting it: the new map's origin is the player's old tile
-plus the scroll offset minus the player's new tile. After type 1 the old list is
-void. The server sends a list for every such change, even an empty one.
+After a MAP packet of type 2 and until the next `MAP_AREA`, a client can keep using
+the old list by shifting it. In old coordinates the new map's origin is the player's
+old tile plus the packet's x and y offsets minus the player's new tile; subtract it
+from every x and y. Subtract the packet's depth offset from every level and drop
+entries outside -6..6. After type 1 the old list is void. The server sends a list
+for every such change, even an empty one.
 
 ### Server to client: `MAP_PIECE`
 
@@ -262,8 +281,10 @@ digest. When a release renumbers the faces, the digests change by themselves.
 | format | `uint8` | 1 |
 | width, height | `uint8` each | tiles |
 | objects | `uint16` | number of object records |
+| room lights | `uint16` | number of room light records |
 | cells | `uint16` | number of cell records, at least 1 |
 | object records | | below |
+| room light records | 7 bytes each | x, y (`uint8` each), then an emitter as in the object record |
 | cell records | | below |
 | tiles | width × height indexes into the cell records | row by row, x fastest; `uint8` each if there are at most 256 cell records, else `uint16` |
 
@@ -295,7 +316,16 @@ the same name.
 
 A multi-part object carries its picture on part 0 only, which is always in the
 piece of the map that holds it. Its other parts are present with face 0, except
-those that fall on a neighbouring map, which are left out.
+those that fall on a neighbouring map, which are left out. The part byte holds the
+shape in its high and the part number in its low four bits. Parts are numbered row
+by row, x fastest, so part `n` of a shape `w` wide lies at `(n mod w, n div w)` from
+part 0:
+
+| Shape | 1 | 2 | 3 | 4 | 5 | 6 | 15 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Tiles, x × y | 1 × 2 | 2 × 1 | 2 × 2 | 2 × 3 | 3 × 2 | 3 × 3 | 4 × 4 |
+
+Shapes 7 to 14 are unused. A few pillars use only some part numbers of their shape.
 
 *Shown only from some sides.* Wall hangings are drawn only while the viewer stands
 on the right side of them. The server decides this for MAP2
@@ -314,7 +344,7 @@ tile's position minus the player's:
 | --- | --- | --- |
 | count | `uint8` | layer entries, 0..49 |
 | structure | `uint32` | bits 0..17 of the closure value of CLIENT_CELESTIAL.md, for all objects of the tile in the piece; other bits zero |
-| occluder | 5 bytes | as `MAP2_FLAG_EXT_OCCLUDER` |
+| occluder | 5 bytes | as `MAP2_FLAG_EXT_OCCLUDER`, with bits 8..13 (faces closed for this viewer) always zero |
 | base light | `int16` | signed Q4.11, as MAP2's scalar light of a tile |
 | support height | `int16` | as MAP2's |
 | entries | count × (`uint8` layer index, `uint16` object record) | layer index as in MAP2: 7 × sub-layer + layer - 1, strictly increasing |
@@ -336,12 +366,16 @@ they make the authored piece correct.
    MAP2 does not list are absent: the wall was torn down, the door is gone. For
    the other layers, a missing entry leaves the piece's decoration in place,
    because MAP2 also withholds them for darkness.
-3. **Withheld is not removed.** A clear, a hard clear, a tile cut away by the
-   camera and a tile outside the MAP2 window say nothing about the geometry. The
-   client goes back to what it last saw on that tile, and otherwise to the piece.
-4. **Last seen stays last seen.** A door seen open stays open in the client until
-   the tile is seen again, or until the client drops the map. The client may
-   forget such differences when the map leaves the area.
+3. **Out of sight, only structure is remembered.** On a soft clear the client keeps
+   what it last saw on layers 1, 2 and 5, including that an entry was absent, and
+   drops everything else MAP2 had put there: creatures, items, effects, and entries
+   on the other layers. There it shows the piece again. The same holds for a tile that
+   leaves the MAP2 window.
+4. **A hard clear forgets.** The client drops everything last seen on the tile and
+   shows the piece. MAP2 sends it for tiles cut away by the camera, where the piece
+   is right. It also sends it for a tile in sight that has become completely empty,
+   so a removed floor or wall that leaves nothing at all still shows as authored.
+   This is a known limit.
 5. **One picture per object.** MAP2 carries a multi-part picture on the first part
    the viewer sees, a piece on part 0. Entries with the same shape and picture
    whose parts give the same position for part 0 are one object.
@@ -357,18 +391,29 @@ The client has steady input for the whole area:
 | --- | --- |
 | Environment | base light of the piece; of MAP2 where it was sent |
 | Fixed lamps | emitters of the piece, by the rules for sent emitters in CLIENT_LIGHTING.md; the MAP2 entry of the same lamp replaces them |
-| What blocks light | occluders and structure of the pieces, corrected by MAP2 where live |
+| What blocks light | occluders and structure of the pieces; for a tile in sight MAP2's, but only the parts below |
+| Room lights | the piece's list |
 | Sun, moon and sky | the slot of each map and the shared model of CLIENT_CELESTIAL.md |
 | Creatures' and carried lights | MAP2 only |
 | Coarse local light | MAP2 only. It already includes the lamps nearby, so use the stronger of it and the client's own result, never the sum |
 
-For a player with the feature on, `CELESTIAL` also assigns slots to the profiles
-of the maps in the area, and is sent before a `MAP_AREA` that names a new slot.
-Nothing else about it changes, and other players' `CELESTIAL` stays byte for byte
-the same.
+For a player with the feature on, the profiles of the maps in the area join those of
+the maps MAP2 shows, in every `CELESTIAL` from then on. `CELESTIAL` and
+`CELESTIAL_STRUCTURE` stay one publication directly before a MAP packet, as
+CLIENT_CELESTIAL.md requires. When an area needs a new slot, that publication goes
+out with the next MAP packet and `MAP_AREA` after it. A slot keeps its number and
+meaning while the client's current list names it. Other players' packets stay byte
+for byte the same.
 
-Between two maps light crosses only when both sides say so and their slots are
-equal. A map marked "linked above" whose upper map is not in the area has no sky.
+From a live MAP2 occluder take only bits 0..3 and the two attenuation fields, and
+from `CELESTIAL_STRUCTURE` only bits 0..14. Their other bits describe the edge of the
+viewer's window: MAP2 closes every face towards a tile that is not in view. Used here
+they would bring back shadows that move with each step.
+
+Within a map light crosses freely between tiles, except where occluders stop it, and
+upwards where structure bit 16 is clear. Between two maps light crosses only when
+both sides say so and their slots are equal. A map marked "linked above" whose upper
+map is not in the area has no sky.
 
 A lamp a player put out far away still shines in the client until somebody sees
 it. This is the same choice as for doors.
@@ -379,10 +424,17 @@ it. This is the same choice as for doors.
   sky, compressed piece, digest. Entries are made when an area first needs them
   and kept until the server stops. Maps that cannot be read are remembered as not
   offered.
-- The builder reads objects with the loader's `MAP_STYLE` mode, which does not run
-  type initialisation. The normal mode would, for example, register every beacon a
-  second time. Nothing is inserted into a map, no map becomes known to the game,
-  and neither the sight nor the light caches are touched.
+- The builder uses the object loader in its `MAP_STYLE` mode, which skips type
+  initialisation: the normal mode would register every beacon a second time. The
+  matching clean-up must be skipped too. `object_destroy()` always runs it, and would
+  take the beacon of the loaded map out of the global table. The builder therefore
+  gets a way to free objects that were only read.
+- Nothing is inserted into a running map, no map becomes known to the game, and
+  neither the sight nor the light caches are touched. Today's header reader creates a
+  registered map (`map_constructor()`), and the helpers for structure and base light
+  need a loaded one. The first pull request therefore separates reading a header
+  into plain data, deriving links, and those helpers from the registered map.
+- Profile inputs are evaluated by region instead of by loaded map.
 - The loader is not thread-safe, so this happens on the server thread under the
   limit above.
 - A player holds the list of ids in the current area and a queue of requested
@@ -396,7 +448,7 @@ it. This is the same choice as for doors.
 | | Now | With geometry offered | After step 4 |
 | --- | --- | --- | --- |
 | Server time for a step, 32 × 32, p50 | 4.3 ms | the same, plus well under 0.1 ms when crossing into another map | under 1 ms, to be measured |
-| Bytes a step, p50 | 5.7 kB | the same, plus about 0.1 kB on average | to be measured |
+| Bytes a step, p50 | 5.7 kB | the same, plus about 0.3 kB on average | to be measured |
 | Memory | | about 2 MB for the world, 4 KiB a player | the same |
 
 So this step costs almost nothing, and saves nothing yet.
@@ -439,7 +491,7 @@ own design.
 | Live pieces with a version, sent again when a door opens | Tells players about activity they cannot see; needs hooks in every map change; every open door invalidates a piece for everyone |
 | Live pieces, but only for loaded maps | A piece would show whether another player is near |
 | Pieces of 8 or 16 tiles | More bytes and more bookkeeping, see above |
-| A new QUIC stream kind like face batches | Useful for large transfers. An area is at most 60 kB, and the game stream gives ordering for free and works through the web gateway unchanged |
+| A new QUIC stream kind like face batches | Useful for large transfers. An area is at most 100 kB, and the game stream gives ordering for free and works through the web gateway unchanged |
 | The whole world as one download | Simple and only 1.7 MB, but every browser would fetch it again after each content release, and the requirement is the area around the player |
 | Building all pieces when the server starts | Also possible (0.6 s). Building on demand keeps test servers fast and needs only a small limit |
 
@@ -457,7 +509,7 @@ own design.
 - Privacy: opening a door, removing a wall, putting out a lamp, resetting and
   unloading a map change neither digest nor area.
 - Building an area changes no map's residency, no sight or light epoch and no
-  global table.
+  global table; the beacon of a loaded map is still found afterwards.
 - Protocol: exact bytes, truncated and oversized requests, ids never offered,
   unsent pieces after an area change, the 16 KiB and 8-map limits, off and on
   again, reconnect.
