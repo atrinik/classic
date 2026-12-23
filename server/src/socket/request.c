@@ -73,6 +73,7 @@
 #include <resources.h>
 #include <exit.h>
 #include <network_metrics.h>
+#include <map_area.h>
 
 #include <openssl/crypto.h>
 #define GET_CLIENT_FLAGS(_O_) ((_O_)->flags[0] & 0x7f)
@@ -180,7 +181,11 @@ void socket_command_setup(socket_struct *ns, player *pl, uint8_t *data, size_t l
                 packet_writer_write_cstring(packet, settings.http_url);
             }
         } else if (type == CMD_SETUP_ASSET_TRANSPORT) {
-            packet_writer_write_uint8(packet, ns->asset_transport_capabilities);
+            uint8_t capabilities = ns->asset_transport_capabilities;
+            if (settings.map_area) {
+                capabilities |= ASSET_TRANSPORT_CAP_MAP_GEOMETRY;
+            }
+            packet_writer_write_uint8(packet, capabilities);
         } else if (type == CMD_SETUP_CONNECTION_MODE) {
             socket_connection_mode_t mode = packet_reader_read_uint8(&reader);
             if (socket_is_quic(ns->sc) && mode >= SOCKET_CONNECTION_MODE_QUIC_LAN &&
@@ -746,6 +751,8 @@ void draw_client_map(object *pl) {
         CONTR(pl)->cs->look_position = 0;
     }
 
+    map_area_prepare(CONTR(pl)->cs, pl->map, CONTR(pl)->map_update_cmd != MAP_UPDATE_CMD_SAME);
+
     /* Callbacks inside MAP2 may invalidate the observer as well as geometry. */
     tag_t player_count = pl->count;
     player *view_player = CONTR(pl);
@@ -753,8 +760,11 @@ void draw_client_map(object *pl) {
     celestial_dependencies_cache_begin();
     draw_client_map2(pl);
     celestial_dependencies_cache_end();
-    if (!player_connection_is_current(pl, player_count, view_player, view_socket) ||
-        view_socket->target_map_published_map == NULL) {
+    if (!player_connection_is_current(pl, player_count, view_player, view_socket)) {
+        return;
+    }
+    map_area_discard(view_socket);
+    if (view_socket->target_map_published_map == NULL) {
         return;
     }
 
@@ -1071,33 +1081,59 @@ static void map2_shown_note(mapstruct *map) {
 
 /** Distinct celestial profiles of the maps one MAP2 update shows. */
 typedef struct map2_celestial_maps {
-    const mapstruct *maps[CELESTIAL_PROTOCOL_SLOTS_MAX];
     const region_celestial_profile_t *profiles[CELESTIAL_PROTOCOL_SLOTS_MAX];
     size_t count;
 } map2_celestial_maps_t;
 
-/** Note the celestial profile of a celestial-v1 map this update shows. */
-static void map2_celestial_note(map2_celestial_maps_t *seen, const mapstruct *map) {
-    if (map->celestial_schema != 1) {
-        return;
-    }
-    const region_celestial_profile_t *profile = region_celestial_for_map(map);
+/** Note a profile the client needs with this update. */
+static void map2_celestial_note_profile(map2_celestial_maps_t *seen,
+                                        const region_celestial_profile_t *profile) {
     for (size_t i = 0; i < seen->count; i++) {
         if (seen->profiles[i] == profile ||
             memcmp(seen->profiles[i]->digest, profile->digest, sizeof(profile->digest)) == 0) {
             return;
         }
     }
-    if (seen->count == arraysize(seen->maps)) {
+    if (seen->count == arraysize(seen->profiles)) {
         /* Further profiles get no slot; their fragments fail closed. */
         return;
     }
-    seen->maps[seen->count] = map;
     seen->profiles[seen->count++] = profile;
+}
+
+/** Note the celestial profile of a celestial-v1 map this update shows. */
+static void map2_celestial_note(map2_celestial_maps_t *seen, const mapstruct *map) {
+    if (map->celestial_schema == 1) {
+        map2_celestial_note_profile(seen, region_celestial_for_map(map));
+    }
+}
+
+/** Note the profiles of the client's area, if it uses one: those of the list it
+ * has, whose slots must keep their meaning, and of the list about to follow. */
+static void map2_celestial_note_area(map2_celestial_maps_t *seen, const map_area_t *area) {
+    if (area == NULL) {
+        return;
+    }
+    for (size_t i = 0; i < area->count; i++) {
+        map2_celestial_note_profile(seen, area->maps[i]->profile);
+    }
+    for (size_t i = 0; area->next != NULL && i < area->next->count; i++) {
+        map2_celestial_note_profile(seen, area->next->places[i].geometry->profile);
+    }
 }
 
 static bool map2_celestial_slot_assigned(const socket_struct *cs, int slot) {
     return (cs->celestial_slots_assigned[slot / 64] >> (slot % 64)) & 1U;
+}
+
+uint8_t celestial_slot_find(const socket_struct *cs, const region_celestial_profile_t *profile) {
+    for (int slot = 0; slot < CELESTIAL_PROTOCOL_SLOT_NONE; slot++) {
+        if (map2_celestial_slot_assigned(cs, slot) &&
+            memcmp(cs->celestial_slot_digest[slot], profile->digest, 32) == 0) {
+            return (uint8_t)slot;
+        }
+    }
+    return CELESTIAL_PROTOCOL_SLOT_NONE;
 }
 
 /** Profile slot of a map's fragments, or CELESTIAL_PROTOCOL_SLOT_NONE. */
@@ -1460,8 +1496,8 @@ static size_t map2_celestial_inputs(const map2_celestial_maps_t *seen, const int
                 continue;
             }
             slots[count].slot = (uint8_t)slot;
-            celestial_light_model_inputs(seen->maps[i], (uint64_t)todtick, &slots[count].current);
-            celestial_light_model_inputs(seen->maps[i], (uint64_t)todtick + 1, &slots[count].next);
+            celestial_light_model_inputs(seen->profiles[i], (uint64_t)todtick, &slots[count].current);
+            celestial_light_model_inputs(seen->profiles[i], (uint64_t)todtick + 1, &slots[count].next);
             count++;
         }
     }
@@ -1482,14 +1518,10 @@ static bool map2_send_celestial(socket_struct *cs, const map2_celestial_maps_t *
     int slot_of[CELESTIAL_PROTOCOL_SLOTS_MAX];
     uint64_t used[(CELESTIAL_PROTOCOL_SLOTS_MAX + 63) / 64] = {0};
     for (size_t i = 0; i < seen->count; i++) {
-        slot_of[i] = -1;
-        for (int slot = 0; slot < CELESTIAL_PROTOCOL_SLOT_NONE; slot++) {
-            if (map2_celestial_slot_assigned(cs, slot) &&
-                memcmp(cs->celestial_slot_digest[slot], seen->profiles[i]->digest, 32) == 0) {
-                slot_of[i] = slot;
-                used[slot / 64] |= UINT64_C(1) << (slot % 64);
-                break;
-            }
+        uint8_t slot = celestial_slot_find(cs, seen->profiles[i]);
+        slot_of[i] = slot != CELESTIAL_PROTOCOL_SLOT_NONE ? slot : -1;
+        if (slot_of[i] >= 0) {
+            used[slot / 64] |= UINT64_C(1) << (slot % 64);
         }
     }
     for (size_t i = 0; i < seen->count; i++) {
@@ -3361,6 +3393,7 @@ void draw_client_map2(object *pl) {
                             CONTR(pl)->map_update_cmd == MAP_UPDATE_CMD_CONNECTED;
     /* Celestial inputs precede the map update that shows their profiles; an
      * update whose pair cannot be prepared is not published without it. */
+    map2_celestial_note_area(&celestial_maps, view_socket->map_area);
     if (!map2_send_celestial(CONTR(pl)->cs, &celestial_maps, pl)) {
         goto abort_map;
     }
@@ -3375,6 +3408,7 @@ void draw_client_map2(object *pl) {
     for (uint16_t i = 0; i < continuation_packet_count; i++) {
         socket_send_packet(CONTR(pl)->cs, continuation_packets[i]);
     }
+    map_area_send(view_socket, pl->map, CONTR(pl)->map_update_cmd != MAP_UPDATE_CMD_SAME);
     socket_struct *published_cs = CONTR(pl)->cs;
     published_cs->target_map_published_depths = 0;
     if (published_cs->state != ST_DEAD && published_cs->state != ST_ZOMBIE) {

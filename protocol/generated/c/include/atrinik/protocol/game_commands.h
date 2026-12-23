@@ -60,7 +60,8 @@ typedef enum atrinik_client_to_server_command {
     SERVER_CMD_ACCESS_ADMIN = 24,
     SERVER_CMD_REGION_EXPLORATION = 25,
     SERVER_CMD_BOOK_EDIT = 26,
-    SERVER_CMD_NROF = 27
+    SERVER_CMD_MAP_AREA = 27,
+    SERVER_CMD_NROF = 28
 } atrinik_client_to_server_command_t;
 
 /* Stable diagnostic names for client-to-server commands. */
@@ -91,6 +92,7 @@ typedef enum atrinik_client_to_server_command {
 #define SERVER_CMD_NAME_ACCESS_ADMIN "access_admin"
 #define SERVER_CMD_NAME_REGION_EXPLORATION "region_exploration"
 #define SERVER_CMD_NAME_BOOK_EDIT "book_edit"
+#define SERVER_CMD_NAME_MAP_AREA "map_area"
 
 typedef enum atrinik_server_to_client_command {
     CLIENT_CMD_MAP = 0,
@@ -129,7 +131,9 @@ typedef enum atrinik_server_to_client_command {
     CLIENT_CMD_BOOK_EDIT = 33,
     CLIENT_CMD_CELESTIAL = 34,
     CLIENT_CMD_CELESTIAL_STRUCTURE = 35,
-    CLIENT_CMD_NROF = 36
+    CLIENT_CMD_MAP_AREA = 36,
+    CLIENT_CMD_MAP_PIECE = 37,
+    CLIENT_CMD_NROF = 38
 } atrinik_server_to_client_command_t;
 
 /* Stable diagnostic names for server-to-client commands. */
@@ -169,5 +173,7 @@ typedef enum atrinik_server_to_client_command {
 #define CLIENT_CMD_NAME_BOOK_EDIT "book_edit"
 #define CLIENT_CMD_NAME_CELESTIAL "celestial"
 #define CLIENT_CMD_NAME_CELESTIAL_STRUCTURE "celestial_structure"
+#define CLIENT_CMD_NAME_MAP_AREA "map_area"
+#define CLIENT_CMD_NAME_MAP_PIECE "map_piece"
 
 #endif

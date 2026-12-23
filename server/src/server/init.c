@@ -703,6 +703,21 @@ static bool access_setting_mutable(char **errmsg) {
     }
     return true;
 }
+static const char *clioptions_option_map_area_desc =
+    "Whether clients may ask for the floors, walls and fixed things of the maps around the "
+    "player.";
+static bool clioptions_option_map_area(const char *arg, char **errmsg) {
+    if (KEYWORD_IS_TRUE(arg)) {
+        settings.map_area = true;
+    } else if (KEYWORD_IS_FALSE(arg)) {
+        settings.map_area = false;
+    } else {
+        *errmsg = xstrdup("Expected a boolean");
+        return false;
+    }
+    return true;
+}
+
 static const char *clioptions_option_access_required_desc =
     "Require an operator-issued access code before account authentication.";
 static bool clioptions_option_access_required(const char *arg, char **errmsg) {
@@ -1227,6 +1242,7 @@ static void init_library(int argc, char *argv[]) {
     CLIOPTIONS_CREATE_ARGUMENT(cli, http_url, "Operator-managed HTTP asset origin");
     CLIOPTIONS_CREATE_ARGUMENT(cli, stun_server, "STUN discovery endpoint");
     CLIOPTIONS_CREATE_ARGUMENT(cli, port_mapping, "Router port mapping policy");
+    CLIOPTIONS_CREATE_ARGUMENT(cli, map_area, "Map geometry for the area around the player");
     CLIOPTIONS_CREATE_ARGUMENT(cli, access_required, "Access code admission policy");
     CLIOPTIONS_CREATE_ARGUMENT(cli, access_initialize, "Initialize empty access store");
     CLIOPTIONS_CREATE_ARGUMENT(cli, access_store, "Private access store directory");

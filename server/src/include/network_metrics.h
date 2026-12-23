@@ -27,6 +27,9 @@ void server_metrics_asset_cache(size_t bytes);
 void server_metrics_asset_response(uint64_t latency_us);
 void server_metrics_asset_paced(void);
 void server_metrics_asset_stream(int active_delta, size_t bytes, bool rejected);
+void server_metrics_map_geometry_built(uint64_t duration_us);
+void server_metrics_map_area_sent(size_t bytes);
+void server_metrics_map_piece(size_t bytes, bool refused);
 void server_metrics_mapping(const char *method, bool open_failed, bool renewal_failed);
 void server_metrics_transport_wait(uint64_t wait_us,
                                    server_transport_wake_reason_t reason,

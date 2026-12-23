@@ -381,8 +381,9 @@ Offline map-geometry check
 the freshly loaded map, without listeners, plugins or metaserver registration.
 It prints tab-separated `ATRINIK_MAP_GEOMETRY` records: for each map its size,
 the numbers of object, room light and cell records, the bytes before and after
-compression and its ten links, then totals and percentiles of sizes and times.
-It exits with an error if any map differs. The `server-map-geometry` test runs
+compression and its ten links, then totals and percentiles of sizes and times,
+and the same for the area a client gets on each map. It exits with an error if any
+map differs or an area disagrees with the links the game follows. The `server-map-geometry` test runs
 it over the locked content.
 
 ```

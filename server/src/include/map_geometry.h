@@ -81,10 +81,16 @@ typedef struct map_geometry {
     /** Bytes of the piece before compression, and their SHA-256. */
     uint32_t size;
     uint8_t digest[32];
+    /** Light and sky of the map's region. */
+    const region_celestial_profile_t *profile;
+    /** Names the piece to clients. Random, so that it does not count the maps
+     * needed before. */
+    uint32_t id;
     /** The zlib stream of the piece. */
     uint8_t *data;
     size_t data_size;
     UT_hash_handle hh;
+    UT_hash_handle hh_id;
 } map_geometry_t;
 
 /** How the choice of a place's object treats one candidate. */

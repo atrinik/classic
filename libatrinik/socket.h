@@ -216,6 +216,10 @@ typedef enum socket_role {
 #define ASSET_TRANSPORT_CAP_FACE_BATCH 0x02U
 /** All currently defined asset-transport capability bits. */
 #define ASSET_TRANSPORT_CAP_ALL (ASSET_TRANSPORT_CAP_GENERIC | ASSET_TRANSPORT_CAP_FACE_BATCH)
+/** The server offers map geometry, format 1 (server/doc/MAP_GEOMETRY.md). Not an
+ * asset stream and not part of ASSET_TRANSPORT_CAP_ALL: only a client that uses
+ * it looks at this bit of the answer. */
+#define ASSET_TRANSPORT_CAP_MAP_GEOMETRY 0x04U
 /** First game protocol version supporting face-batch capability negotiation. */
 #define ASSET_TRANSPORT_FACE_BATCH_VERSION 1074
 

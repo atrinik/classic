@@ -20,9 +20,11 @@
 
 #include <initialization.h>
 #include <light.h>
+#include <map_area.h>
 #include <map_geometry.h>
 #include <object.h>
 #include <plugin.h>
+#include <spatial.h>
 #include <toolkit/celestial_closure.h>
 #include <toolkit/datetime.h>
 #include <toolkit/map_protocol.h>
@@ -498,6 +500,108 @@ static bool check_map(const char *path, uint64_t *read_us, uint64_t *build_us, b
     return success;
 }
 
+/** Tiles between the places compared; nearly every map is 24 tiles wide. */
+#define PLACEMENT_STEP 8
+
+/** A map without content for every offered entry, linked as the loader links
+ * loaded maps, for spatial_resolve() to walk. */
+static mapstruct *link_bare_maps(const geometry_paths_t *paths) {
+    static MapSpace space;
+    mapstruct *maps = xcalloc(MAX(paths->count, 1), sizeof(*maps));
+    for (size_t i = 0; i < paths->count; i++) {
+        const map_geometry_t *geometry = map_geometry_find(paths->paths[i]);
+        if (geometry == NULL || !geometry->offered) {
+            continue;
+        }
+        MAP_WIDTH(&maps[i]) = geometry->width;
+        MAP_HEIGHT(&maps[i]) = geometry->height;
+        maps[i].in_memory = MAP_IN_MEMORY;
+        maps[i].spaces = &space;
+        for (size_t link = 0; link < TILED_NUM; link++) {
+            char **found = geometry->links[link] == NULL
+                ? NULL
+                : bsearch(&geometry->links[link], paths->paths, paths->count,
+                          sizeof(*paths->paths), compare_paths);
+            const map_geometry_t *linked = found != NULL ? map_geometry_find(*found) : NULL;
+            if (linked != NULL && linked->offered) {
+                maps[i].tile_map[link] = &maps[found - paths->paths];
+            }
+        }
+    }
+    return maps;
+}
+
+/**
+ * Compare an area with where MAP2 finds the same tiles, over the largest view
+ * from every tile of the player's map.
+ */
+static bool check_placement(const geometry_paths_t *paths, mapstruct *maps, size_t origin,
+                            const map_area_place_t *places, size_t count, size_t *compared) {
+    const int before_x = MAP_CLIENT_X / 2, before_y = MAP_CLIENT_Y / 2;
+    int end_x = MAP_WIDTH(&maps[origin]) + MAP_CLIENT_X - before_x;
+    int end_y = MAP_HEIGHT(&maps[origin]) + MAP_CLIENT_Y - before_y;
+    for (int z = -MAP_AREA_LEVELS; z <= MAP_AREA_LEVELS; z++) {
+        for (int y = -before_y; y < end_y; y += PLACEMENT_STEP) {
+            for (int x = -before_x; x < end_x; x += PLACEMENT_STEP) {
+                spatial_cell cell;
+                if (!spatial_resolve(&maps[origin], x, y, z, &cell)) {
+                    continue;
+                }
+                const map_geometry_t *geometry = map_geometry_find(paths->paths[cell.map - maps]);
+                bool same = false;
+                for (size_t i = 0; i < count && !same; i++) {
+                    same = places[i].geometry == geometry && places[i].level == z &&
+                           places[i].x == x - cell.x && places[i].y == y - cell.y;
+                }
+                if (!same) {
+                    LOG(ERROR, "The area of %s lacks %s at %d, %d, level %d.",
+                        paths->paths[origin], geometry->path, x - cell.x, y - cell.y, z);
+                    return false;
+                }
+                (*compared)++;
+            }
+        }
+    }
+    return true;
+}
+
+/** Collect and check the largest area of every map. */
+static size_t check_areas(const geometry_paths_t *paths) {
+    static map_area_place_t places[MAP_AREA_MAPS_MAX];
+    uint64_t *collect_us = xcalloc(MAX(paths->count, 1), sizeof(*collect_us));
+    uint64_t *area_maps = xcalloc(MAX(paths->count, 1), sizeof(*area_maps));
+    uint64_t *area_packed = xcalloc(MAX(paths->count, 1), sizeof(*area_packed));
+    mapstruct *maps = link_bare_maps(paths);
+    size_t areas = 0, failures = 0, compared = 0;
+    for (size_t i = 0; i < paths->count; i++) {
+        if (maps[i].in_memory != MAP_IN_MEMORY) {
+            continue;
+        }
+        size_t count;
+        uint64_t started_us = datetime_monotonic_us();
+        bool complete = map_area_collect(paths->paths[i], MAP_AREA_DISTANCE_MAX, places, &count);
+        collect_us[areas] = datetime_monotonic_us() - started_us;
+        area_maps[areas] = count;
+        for (size_t j = 0; j < count; j++) {
+            area_packed[areas] += places[j].geometry->data_size;
+        }
+        areas++;
+        if (!complete || !check_placement(paths, maps, i, places, count, &compared)) {
+            failures++;
+        }
+    }
+    printf(MAP_GEOMETRY_PREFIX "\tareas\t%zu\ttiles\t%zu\tfailed\t%zu\n", areas, compared,
+           failures);
+    report_samples("area_collect_us", collect_us, areas);
+    report_samples("area_maps", area_maps, areas);
+    report_samples("area_packed_size", area_packed, areas);
+    free(maps);
+    free(collect_us);
+    free(area_maps);
+    free(area_packed);
+    return failures;
+}
+
 int map_geometry_check_run(void) {
     geometry_paths_t paths = {0};
     bool success = collect_paths(&paths, "", 0);
@@ -532,6 +636,8 @@ int map_geometry_check_run(void) {
     report_samples("build_us", build_us, offered_count);
     report_samples("size", sizes, offered_count);
     report_samples("packed_size", packed, offered_count);
+    /* Every map is in the store now, so no area has to wait for a file. */
+    failures += success ? check_areas(&paths) : 0;
     fflush(stdout);
     for (size_t i = 0; i < paths.count; i++) {
         free(paths.paths[i]);

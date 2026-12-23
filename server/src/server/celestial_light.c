@@ -77,10 +77,9 @@ uint64_t celestial_light_rebuilds_for_test(void) {
  * compute celestial light themselves, so both produce identical fields. */
 typedef celestial_model_t celestial_model;
 
-void celestial_light_model_inputs(const mapstruct *map,
+void celestial_light_model_inputs(const region_celestial_profile_t *profile,
                                   uint64_t absolute_hour,
                                   celestial_model_inputs_t *inputs) {
-    const region_celestial_profile_t *profile = region_celestial_for_map(map);
     region_celestial_phases_t phases;
     region_celestial_phases(profile, absolute_hour, &phases);
     (void)celestial_override_apply(profile->lunar_period, &phases.lunar);
@@ -103,7 +102,7 @@ static void celestial_model_for_map(const mapstruct *map,
                                     uint64_t absolute_hour,
                                     celestial_model *model) {
     celestial_model_inputs_t inputs;
-    celestial_light_model_inputs(map, absolute_hour, &inputs);
+    celestial_light_model_inputs(region_celestial_for_map(map), absolute_hour, &inputs);
     celestial_model_evaluate(&inputs, model);
 }
 
