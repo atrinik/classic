@@ -193,23 +193,23 @@ static bool command_log_test_expect(packet_struct *packet, size_t cut, const cha
     return matched;
 }
 
-static packet_struct *command_log_test_celestial(uint32_t generation) {
-    packet_struct *packet = packet_new(0, 32, 0);
+/** Append one half of an empty celestial publication to its command byte. */
+static bool command_log_test_celestial(packet_struct *packet, uint32_t generation) {
     packet_writer_write_uint8(packet, CLIENT_CMD_CELESTIAL);
-    HARD_ASSERT(celestial_protocol_write(packet, generation, 0, NULL, 0));
-    return packet;
+    return celestial_protocol_write(packet, generation, 0, NULL, 0);
 }
 
-static packet_struct *command_log_test_structure(uint32_t generation) {
+static bool command_log_test_structure(packet_struct *packet, uint32_t generation) {
     celestial_closure_t closure;
     int width = MAP_LOOK_TO_WIRE_SIZE(setting_get_int(OPT_CAT_MAP, OPT_MAP_WIDTH));
     int height = MAP_LOOK_TO_WIRE_SIZE(setting_get_int(OPT_CAT_MAP, OPT_MAP_HEIGHT));
-    HARD_ASSERT(celestial_closure_build(&closure, generation, width, height, NULL, 0));
-    packet_struct *packet = packet_new(0, 32, 0);
+    if (!celestial_closure_build(&closure, generation, width, height, NULL, 0)) {
+        return false;
+    }
     packet_writer_write_uint8(packet, CLIENT_CMD_CELESTIAL_STRUCTURE);
-    HARD_ASSERT(celestial_closure_write(packet, &closure));
+    bool written = celestial_closure_write(packet, &closure);
     celestial_closure_free(&closure);
-    return packet;
+    return written;
 }
 
 bool client_command_log_test(const char *settings_path) {
@@ -223,9 +223,11 @@ bool client_command_log_test(const char *settings_path) {
 
     /* An accepted pair is staged and logs no error; nor does its stale repeat,
      * which is dropped but well formed. */
-    packet_struct *celestial = command_log_test_celestial(1);
-    packet_struct *structure = command_log_test_structure(1);
-    bool success = command_log_test_expect(celestial, 0, NULL);
+    packet_struct *celestial = packet_new(0, 32, 0);
+    packet_struct *structure = packet_new(0, 32, 0);
+    bool success = command_log_test_celestial(celestial, 1);
+    success = command_log_test_structure(structure, 1) && success;
+    success = command_log_test_expect(celestial, 0, NULL) && success;
     success = command_log_test_expect(structure, 0, NULL) && success;
     success = client_celestial_publishable() && success;
     success = command_log_test_expect(celestial, 0, NULL) && success;
@@ -264,6 +266,19 @@ bool client_command_log_test(const char *settings_path) {
     packet_writer_write_cstring(party, "Member");
     success = command_log_test_expect(party, 0, NULL) && success;
     packet_free(party);
+
+    /* The server forwards a control application's whole teleport request. */
+    packet_struct *control = packet_new(0, 32, 0);
+    packet_writer_write_uint8(control, CLIENT_CMD_CONTROL);
+    packet_writer_write_cstring(control, "Application");
+    packet_writer_write_uint8(control, CMD_CONTROL_PLAYER);
+    packet_writer_write_uint8(control, CMD_CONTROL_PLAYER_TELEPORT);
+    packet_writer_write_cstring(control, "Member");
+    packet_writer_write_cstring(control, "/map");
+    packet_writer_write_uint16(control, 1);
+    packet_writer_write_uint16(control, 2);
+    success = command_log_test_expect(control, 0, NULL) && success;
+    packet_free(control);
     return success;
 }
 #endif

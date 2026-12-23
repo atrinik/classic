@@ -2131,6 +2131,8 @@ void socket_command_control(uint8_t *data, size_t len, size_t pos) {
 
     if (type == CMD_CONTROL_PLAYER && sub_type == CMD_CONTROL_PLAYER_TELEPORT) {
         SDL_RaiseWindow(ScreenWindow);
+        /* The server forwards the whole request; its destination is not needed here. */
+        (void)packet_reader_skip(&reader, packet_reader_remaining(&reader));
     }
 }
 
