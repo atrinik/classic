@@ -584,10 +584,15 @@ START_TEST(test_empty_lamp_cannot_be_lit_until_refilled) {
     ck_assert_int_eq(lamp->glow_radius, 0);
     ck_assert_int_eq(lamp->stats.food, 0);
     ck_assert(!QUERY_FLAG(lamp, FLAG_CHANGING));
+    ck_assert(QUERY_FLAG(lamp, FLAG_APPLIED));
 
-    player_apply(pl, lamp, 0, 0);
-    ck_assert_int_eq(lamp->glow_radius, 0);
-    ck_assert_int_eq(lamp->stats.food, 0);
+    /* It burned out in the hand. Applying it puts it away, and never lights it. */
+    for (int i = 0; i < 2; i++) {
+        player_apply(pl, lamp, 0, 0);
+        ck_assert(!QUERY_FLAG(lamp, FLAG_APPLIED));
+        ck_assert_int_eq(lamp->glow_radius, 0);
+        ck_assert_int_eq(lamp->stats.food, 0);
+    }
 
     object *oil = object_insert_into(arch_get("oil_lamp"), pl, 0);
     CONTR(pl)->mark = lamp;
@@ -596,6 +601,16 @@ START_TEST(test_empty_lamp_cannot_be_lit_until_refilled) {
     ck_assert_int_eq(lamp->stats.food, 800);
     player_apply(pl, lamp, 0, 0);
     ck_assert_int_ne(lamp->glow_radius, 0);
+
+    /* Another light takes the place of one that burned out. */
+    ck_assert(QUERY_FLAG(lamp, FLAG_APPLIED));
+    lamp->stats.food = 0;
+    common_object_process_pre(lamp);
+    ck_assert_int_eq(lamp->glow_radius, 0);
+    object *torch = object_insert_into(arch_get("torch"), pl, 0);
+    player_apply(pl, torch, 0, 0);
+    ck_assert(QUERY_FLAG(torch, FLAG_APPLIED));
+    ck_assert(!QUERY_FLAG(lamp, FLAG_APPLIED));
 }
 END_TEST
 

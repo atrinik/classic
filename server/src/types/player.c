@@ -2744,10 +2744,11 @@ static void pick_up_object(object *pl, object *op, object *tmp, int nrof, int no
  * @param no_mevent
  * If 1, no map-wide pickup event will be triggered.
  * @param caught
- * True for a missile that returns by itself: it does not go into a chest or
- * corpse the player has open, and leaves the number the player typed alone.
+ * How many to take if they are missiles that return by themselves, otherwise
+ * 0. These do not go into a chest or corpse the player has open, and leave the
+ * number the player typed alone.
  */
-static void pick_up_internal(object *op, object *alt, int no_mevent, bool caught) {
+static void pick_up_internal(object *op, object *alt, int no_mevent, int caught) {
     int count;
     object *tmp = NULL;
 
@@ -2772,7 +2773,9 @@ static void pick_up_internal(object *op, object *alt, int no_mevent, bool caught
         return;
     }
 
-    if (op->type == PLAYER && !caught) {
+    if (caught != 0) {
+        count = caught;
+    } else if (op->type == PLAYER) {
         count = CONTR(op)->count;
 
         if (count == 0) {
@@ -2785,7 +2788,7 @@ static void pick_up_internal(object *op, object *alt, int no_mevent, bool caught
     /* Container is open, so use it */
     if (op->type == PLAYER && CONTR(op)->container != NULL && CONTR(op)->container != tmp &&
         CONTR(op)->container != tmp->env &&
-        (!caught || object_is_in_inventory(CONTR(op)->container, op))) {
+        (caught == 0 || object_is_in_inventory(CONTR(op)->container, op))) {
         alt = CONTR(op)->container;
 
         if (alt != tmp->env && !sack_can_hold(op, alt, tmp, count) &&
@@ -2845,7 +2848,7 @@ static void pick_up_internal(object *op, object *alt, int no_mevent, bool caught
         !object_reference_is_current(op, op_count)) {
         return;
     }
-    if (controller != NULL && !caught) {
+    if (controller != NULL && caught == 0) {
         controller->count = 0;
     }
 }
@@ -2861,7 +2864,7 @@ static void pick_up_internal(object *op, object *alt, int no_mevent, bool caught
  * If 1, no map-wide pickup event will be triggered.
  */
 void pick_up(object *op, object *alt, int no_mevent) {
-    pick_up_internal(op, alt, no_mevent, false);
+    pick_up_internal(op, alt, no_mevent, 0);
 }
 
 /**
@@ -2869,13 +2872,17 @@ void pick_up(object *op, object *alt, int no_mevent) {
  * @param op
  * The player.
  * @param missile
- * The missile, already stopped. It may join others and not exist afterwards.
+ * The missile, already stopped. It may have joined others where it landed, and
+ * may join the player's and not exist afterwards.
+ * @param nrof
+ * How many of these were shot; the others stay where they are.
  */
-void player_catch_missile(object *op, object *missile) {
+void player_catch_missile(object *op, object *missile, int nrof) {
     HARD_ASSERT(op != NULL && op->type == PLAYER);
     HARD_ASSERT(missile != NULL);
+    HARD_ASSERT(nrof > 0);
 
-    pick_up_internal(op, missile, 0, true);
+    pick_up_internal(op, missile, 0, nrof);
 }
 
 /**

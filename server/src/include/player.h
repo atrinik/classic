@@ -572,7 +572,7 @@ object *find_marked_object(object *op);
 void examine(object *op, object *tmp, StringBuffer *sb_capture);
 int sack_can_hold(object *pl, object *sack, object *op, int nrof);
 void pick_up(object *op, object *alt, int no_mevent);
-void player_catch_missile(object *op, object *missile);
+void player_catch_missile(object *op, object *missile, int nrof);
 void put_object_in_sack(object *op, object *sack, object *tmp, long nrof);
 void drop_object(object *op, object *tmp, long nrof, int no_mevent);
 #ifdef ATRINIK_TESTING

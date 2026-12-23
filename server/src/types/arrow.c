@@ -145,6 +145,8 @@ static object *projectile_stop_func(object *op, int reason) {
         owner_count = owner != NULL ? owner->count : 0;
     }
 
+    /* Where it lands it can join a stack that belongs to someone else. */
+    int nrof = MAX(1, op->nrof);
     uint64_t reclamation = object_reclamation_epoch();
     op = common_object_projectile_stop_missile(op, reason);
     if (op == NULL || owner == NULL || !object_reclamation_is_current(reclamation) ||
@@ -153,11 +155,12 @@ static object *projectile_stop_func(object *op, int reason) {
     }
 
     /* A missile that hit is inside its victim or the victim's corpse. */
-    if (!on_same_map(object_get_env(op), owner) || !object_can_pick(owner, op)) {
+    if (!on_same_map(object_get_env(op), owner) || QUERY_FLAG(owner, FLAG_FLYING) ||
+        !object_can_pick(owner, op)) {
         return op;
     }
 
-    player_catch_missile(owner, op);
+    player_catch_missile(owner, op, nrof);
 
     /* The missile may have joined others by now. */
     return NULL;

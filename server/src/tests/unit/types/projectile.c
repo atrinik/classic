@@ -940,6 +940,60 @@ START_TEST(test_returning_missile_comes_back_from_target_and_ground) {
 }
 END_TEST
 
+START_TEST(test_returning_missile_leaves_other_missiles) {
+    mapstruct *map;
+    object *pl;
+    check_setup_env_pl(&map, &pl);
+    CONTR(pl)->cs->state = ST_PLAYING;
+    object *target = projectile_test_target(map, pl);
+
+    for (int inside = 0; inside < 2; inside++) {
+        object *arrow = projectile_test_arrow(map, pl, target, 3, SK_BOW_ARCHERY);
+        SET_FLAG(arrow, FLAG_STAND_STILL);
+        arrow->last_eat = 0;
+        if (inside) {
+            projectile_test_hit(arrow, target);
+            ck_assert_ptr_eq(arrow->env, target);
+        }
+
+        /* The same missile once more, stopped where this one will stop. */
+        object *pile = projectile_test_arrow(map, pl, target, 3, SK_BOW_ARCHERY);
+        SET_FLAG(pile, FLAG_STAND_STILL);
+        pile->last_eat = 0;
+        object_owner_clear(pile);
+        object_owner_set(pile, pl);
+        SET_FLAG(pl, FLAG_FLYING);
+        if (inside) {
+            projectile_test_hit(pile, target);
+        }
+        pile = object_projectile_stop(pile, OBJECT_PROJECTILE_STOP_EOL);
+        CLEAR_FLAG(pl, FLAG_FLYING);
+        ck_assert_ptr_nonnull(pile);
+        ck_assert_ptr_eq(pile->env, inside ? target : NULL);
+        pile->nrof = 40;
+        int x = pile->x, y = pile->y;
+
+        ck_assert_ptr_null(object_projectile_stop(arrow, OBJECT_PROJECTILE_STOP_EOL));
+        uint32_t caught = 0;
+        FOR_INV_PREPARE(pl, tmp) {
+            if (tmp->type == ARROW) {
+                caught += MAX(1, tmp->nrof);
+            }
+        }
+        FOR_INV_FINISH();
+        ck_assert_uint_eq(caught, inside + 1);
+        uint32_t left = 0;
+        object *tmp = inside ? target->inv : GET_MAP_OB(map, x, y);
+        for (; tmp != NULL; tmp = inside ? tmp->below : tmp->above) {
+            if (tmp->type == ARROW) {
+                left += MAX(1, tmp->nrof);
+            }
+        }
+        ck_assert_uint_eq(left, 40);
+    }
+}
+END_TEST
+
 START_TEST(test_missile_without_a_near_owner_or_the_mark_stays) {
     mapstruct *map, *away;
     object *pl;
@@ -996,6 +1050,7 @@ static Suite *suite(void) {
     tcase_add_test(tc_core, test_nonarchery_openers_and_invalid_sources);
     tcase_add_test(tc_core, test_archery_blocked_and_lethal_impact_ordering);
     tcase_add_test(tc_core, test_returning_missile_comes_back_from_target_and_ground);
+    tcase_add_test(tc_core, test_returning_missile_leaves_other_missiles);
     tcase_add_test(tc_core, test_missile_without_a_near_owner_or_the_mark_stays);
     return s;
 }

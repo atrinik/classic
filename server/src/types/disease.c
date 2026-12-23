@@ -264,7 +264,7 @@ static void disease_do_symptoms(object *op) {
         symptom->stats.maxsp *= scale;
         /* This is the percentage of speed that is left, so it shrinks as the
          * disease gets worse, but never so far that the victim cannot move. */
-        if (symptom->last_sp > DISEASE_SPEED_MIN) {
+        if (scale > 1.0 && symptom->last_sp > DISEASE_SPEED_MIN) {
             symptom->last_sp = MAX(DISEASE_SPEED_MIN, symptom->last_sp / scale);
         }
         symptom->stats.exp = 0;
