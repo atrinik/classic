@@ -190,10 +190,10 @@ from pointing it out.
   player's map, then the maps it links to, then theirs, each map's links in the order
   1 to 10. Three maps in the world have links that contradict each other, so another
   order could put them elsewhere.
-- Only maps that come from the map files are offered. Private copies
-  (apartments), generated maps, maps created by scripts and the empty ones the server
-  makes up beyond the edge of the authored world are not: inside one, the area is
-  empty and the client uses MAP2 alone, as today. An ordinary map that links to nothing is an area of one.
+- Only maps that come from the map files are offered. Private copies (apartments),
+  generated maps, maps created by scripts and the empty ones the server makes up beyond
+  the edge of the authored world are not: inside one, the area is empty and the client
+  uses MAP2 alone, as today. An ordinary map that links to nothing is an area of one.
 - At most 256 maps are offered; the area ends there. The largest in the world has 145.
 - Only maps of celestial schema 1 are offered. All current maps are.
 - A map whose encoded piece does not fit in one packet is not offered.
@@ -203,10 +203,10 @@ from pointing it out.
 - The client names a distance; the server clamps it to 64 tiles. It can never
   name a map, a position or a level.
 - It can ask only for pieces the server has offered it.
-- The server sends one player at most 16 KiB of pieces per tick, whatever is
-  asked, and answers at most 32 waiting ids. A larger piece goes alone in its tick. Pieces also wait while 16 KiB or more
-  of earlier packets have not left the server, so that a slow connection gets the game
-  first.
+- The server sends one player at most 16 KiB of pieces per tick, whatever is asked, and
+  answers at most 32 waiting ids. A larger piece goes alone in its tick. Pieces also
+  wait while 16 KiB or more of earlier packets have not left the server, so that a slow
+  connection gets the game first.
 - Reading and encoding is limited to 8 maps per tick for the whole server, about
   1.6 ms. Every map is read at most once per server run, so the whole world costs
   about 0.8 s and 5 MB in total.
@@ -380,13 +380,13 @@ occur here.
 | 16 | an object of type `EXIT`. Unlike MAP2's exit flag it does not say that the exit can be used, and a few look like scenery, so a client must not highlight exits by it; it serves rule 2 of Composition |
 | 32..128 | reserved, zero |
 
-A multi-part object carries its picture on its head only: the lowest part number it
-has, normally 0. The head is always in the piece of the map that holds the object.
-Its other parts are present with face 0, except those that fall on a neighbouring
-map, which are left out. (The game does not place an object that reaches over an edge
-without a neighbour. A piece would show it; no current map has one.) The part byte holds the shape in its high and the part
-number in its low four bits. Parts are numbered row by row, x fastest, so part `n`
-of a shape `w` wide lies at `(n mod w, n div w)` from part 0:
+A multi-part object carries its picture on its head only: the lowest part number it has,
+normally 0. The head is always in the piece of the map that holds the object. Its other
+parts are present with face 0, except those that fall on a neighbouring map, which are
+left out. (The game does not place an object that reaches over an edge without a
+neighbour. A piece would show it; no current map has one.) The part byte holds the shape
+in its high and the part number in its low four bits. Parts are numbered row by row, x
+fastest, so part `n` of a shape `w` wide lies at `(n mod w, n div w)` from part 0:
 
 | Shape | 1 | 2 | 3 | 4 | 5 | 6 | 15 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
