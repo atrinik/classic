@@ -135,19 +135,21 @@ not listed, including any type added later, stays out.
 Chests and other fixed containers (about 1,700) and levers and switches (about 50)
 are left out by decision and appear through MAP2.
 
-*Room light.* Most authored light has no lamp to see: about 4,700 invisible
-`LIGHT_SOURCE` objects in 396 maps, 244 of which have no visible lamp at all. Without
-them such rooms would be dark outside the MAP2 window and brighten when it reaches
-them. A piece therefore lists their place, strength and colour, and nothing else about
-them. This is a decided exception to the rule of CLIENT_LIGHTING.md that a source out of
-sight is known only coarsely. It covers objects of that type written in the map file,
-not creatures, carried or script-made lights, or any other invisible object that glows.
+*Room light.* Most authored light has no lamp to see: about 4,700 `LIGHT_SOURCE`
+objects on the system layer (0), which is never drawn, in 396 maps, 244 of which
+have no visible lamp at all. Without them such rooms would be dark outside the MAP2
+window and brighten when it reaches them. A piece therefore lists their place,
+strength and colour, and nothing else about them. This is a decided exception to the
+rule of CLIENT_LIGHTING.md that a source out of sight is known only coarsely. It
+covers only objects of that type on that layer, written in the map file, not
+creatures, carried or script-made lights, an object with the invisible flag on
+another layer, or anything else that glows unseen.
 
 Each layer and sub-layer of a tile keeps one object. Going from the last in the map
 file to the first, which is the order MAP2 shows them in, invisible objects,
 creatures and things that can be picked up are passed over. The first other object
 decides: it is included if it passes the rules, and otherwise the place stays empty,
-so that no wall is drawn where a hole covers it.
+so that nothing is drawn that a left-out chest or lever covers.
 
 A piece never says:
 
@@ -229,12 +231,12 @@ First byte: action.
 | 1, get | `uint8` count 1..32, then `uint32` ids | Asks for pieces by the ids of the last `MAP_AREA` |
 
 "Set" is accepted while playing and may be repeated, for example when the player
-zooms out. Every id asked for gets exactly one `MAP_PIECE`; an
-id already waiting is not queued twice and gets one answer. The answer has status 1
-if the id is not in the area when its turn comes, which is no fault: the area may
-have changed while the request was on its way. At most 256 ids wait per player and
-are answered in the order asked. Distance 0 answers all waiting ones with status 1. Ids
-beyond that get status 1 at once, and may be asked for again. A malformed payload is
+zooms out. Every id asked for gets exactly one `MAP_PIECE`; an id already waiting is
+not queued twice and gets one answer. The answer has status 1 if the id is not in
+the area when its turn comes, which is no fault: the area may have changed while the
+request was on its way. At most 256 ids wait per player and are answered in the
+order asked. Ids beyond that get status 1 at once, and may be asked for again.
+Setting distance 0 answers all waiting ids with status 1. A malformed payload is
 logged and ignored, like other malformed game commands. As for them, sending the
 command before the player is in the game ends the connection.
 
@@ -266,9 +268,8 @@ After a MAP packet of type 2 and until the next `MAP_AREA`, a client can keep us
 the old list by shifting it. In old coordinates the new map's origin is the player's
 old tile plus the packet's x and y offsets minus the player's new tile; subtract it
 from every x and y. Subtract the packet's depth offset from every level and drop
-entries outside -6..6. After type 1 the old list and everything last seen
-are void. The server sends a list
-for every such change, even an empty one.
+entries outside -6..6. After type 1 the old list and everything last seen are void.
+The server sends a list for every such change, even an empty one.
 
 ### Server to client: `MAP_PIECE`
 
@@ -323,7 +324,7 @@ the same name.
 | 2 | roof |
 | 4 | drawn twice (MAP2 "double") |
 | 8 | shown only from some sides: the client applies the viewer rule below |
-| 16 | exit |
+| 16 | an object of type `EXIT`. Unlike MAP2's exit flag it does not say that the exit can be used, and a few look like scenery, so a client must not highlight exits by it; it serves rule 2 of Composition |
 | 32..128 | reserved, zero |
 
 A multi-part object carries its picture on its head only: the lowest part number it
@@ -376,14 +377,16 @@ they make the authored piece correct.
    entry with the same tile and layer index.
 2. **A tile in sight is as MAP2 says.** For a tile whose MAP2 record is live (fog
    0), the piece's entries for floor, floor mask and wall (layers 1, 2 and 5) that
-   MAP2 does not list are absent: the wall was torn down, the door is gone. For
-   the other layers, a missing entry leaves the piece's decoration in place,
-   because MAP2 also withholds them for darkness.
+   MAP2 does not list are absent: the wall was torn down, the door is gone. For the
+   other layers, a missing entry leaves the piece's decoration in place, because
+   MAP2 also withholds them for darkness. A missing exit (kind bit 16) also stays,
+   on any layer: MAP2 withholds exits under cover even in a record with fog 0. An
+   exit that a script removed therefore stays drawn, a known limit.
 3. **Out of sight, only structure is remembered.** On a soft clear the client keeps
-   what it last saw on layers 1, 2 and 5, including that an entry was absent, and
-   drops everything else MAP2 had put there: creatures, items, effects, and entries
-   on the other layers. There it shows the piece again. The same holds for a tile that
-   leaves the MAP2 window.
+   what it last saw on layers 1, 2 and 5, including that an entry other than an exit
+   was absent, and drops everything else MAP2 had put there: creatures, items,
+   effects, and entries on the other layers. There it shows the piece again. The
+   same holds for a tile that leaves the MAP2 window.
 4. **Fog 1 withholds.** A record with fog 1 describes a tile not seen into, for
    example a room under its roof. Entries it carries win as usual. A layer it clears
    or does not list is withheld, not absent: the client keeps what it last saw in
@@ -524,8 +527,8 @@ own design.
 - Placement: for every map, each tile of a 32 × 32 view resolves through
   `spatial_resolve()` to the map and tile the area gives.
 - Unit fixtures: door, gate, roof, invisible wall, hidden floor object, item,
-  creature, scripted visibility, secret passage, multi-part object at a map edge,
-  oversized and unreadable map.
+  creature, scripted visibility, secret passage, room light on layer 0, exit under
+  cover, multi-part object at a map edge, oversized and unreadable map.
 - Privacy: opening a door, removing a wall, putting out a lamp, resetting and
   unloading a map change neither digest nor area.
 - Building an area changes no map's residency, no sight or light epoch and no

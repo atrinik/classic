@@ -102,6 +102,8 @@
 - [`doc/MAP_GEOMETRY.md`](doc/MAP_GEOMETRY.md) is the design for offering the
   authored geometry around a player to clients that ask for it. It is accepted but not
   implemented; the desktop client and MAP2 stay as they are.
+  By decision its pieces name the place, strength and color of authored
+  room lights on the system layer; no other hidden light source may be named.
 
 ## Validation and release
 
