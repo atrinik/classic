@@ -924,6 +924,7 @@ static const command_policy_expectation_t command_policy_expectations[] = {
     COMMAND_POLICY(ACCESS_AUTH, 0, COMMAND_PHASE_VERSIONED),
     COMMAND_POLICY(ACCESS_ADMIN, COMMAND_PHASE_PLAYING_MASK, COMMAND_PHASE_PLAYING),
     COMMAND_POLICY(BOOK_EDIT, COMMAND_PHASE_PLAYING_MASK, COMMAND_PHASE_PLAYING),
+    COMMAND_POLICY(MAP_AREA, COMMAND_PHASE_PLAYING_MASK, COMMAND_PHASE_PLAYING),
 };
 
 #undef COMMAND_POLICY
@@ -1665,11 +1666,20 @@ START_TEST(test_setup_round_trip_uses_current_option_ids) {
     ck_assert_uint_eq(packet_reader_read_uint8(&reader), 13);
     ck_assert_uint_eq(packet_reader_read_uint8(&reader), 15);
     ck_assert_uint_eq(packet_reader_read_uint8(&reader), CMD_SETUP_ASSET_TRANSPORT);
-    ck_assert_uint_eq(packet_reader_read_uint8(&reader), ASSET_TRANSPORT_CAP_ALL);
+    ck_assert_uint_eq(packet_reader_read_uint8(&reader),
+                      ASSET_TRANSPORT_CAP_ALL | ASSET_TRANSPORT_CAP_MAP_GEOMETRY);
     ck_assert(packet_reader_finish(&reader));
     ck_assert_uint_eq(cs->sound, 1);
     ck_assert_int_eq(cs->mapx, 13);
     ck_assert_int_eq(cs->mapy, 15);
+
+    settings.map_area = false;
+    socket_buffer_clear(cs);
+    socket_command_setup(cs, CONTR(pl), &request[5], 1, 0);
+    response = queued_command_find(cs, CLIENT_CMD_SETUP);
+    ck_assert_ptr_nonnull(response);
+    ck_assert_uint_eq(response->data[1], ASSET_TRANSPORT_CAP_ALL);
+    settings.map_area = true;
 }
 END_TEST
 
@@ -3056,8 +3066,8 @@ START_TEST(test_celestial_inputs_precede_map_and_resend_only_on_change) {
     ck_assert_uint_eq(count, 1);
     ck_assert_uint_eq(slots[0].slot, 0);
     celestial_model_inputs_t current, next;
-    celestial_light_model_inputs(map, (uint64_t)todtick, &current);
-    celestial_light_model_inputs(map, (uint64_t)todtick + 1, &next);
+    celestial_light_model_inputs(region_celestial_for_map(map), (uint64_t)todtick, &current);
+    celestial_light_model_inputs(region_celestial_for_map(map), (uint64_t)todtick + 1, &next);
     ck_assert(memcmp(&slots[0].current, &current, sizeof(current)) == 0);
     ck_assert(memcmp(&slots[0].next, &next, sizeof(next)) == 0);
 
@@ -3083,12 +3093,12 @@ START_TEST(test_celestial_inputs_precede_map_and_resend_only_on_change) {
     /* A lunar override changes the inputs within the hour: the cached input
      * identity notices, and they are sent again. */
     celestial_model_inputs_t before;
-    celestial_light_model_inputs(map, (uint64_t)todtick, &before);
+    celestial_light_model_inputs(region_celestial_for_map(map), (uint64_t)todtick, &before);
     ck_assert(celestial_override_set_phase(CELESTIAL_LUNAR_FULL));
-    celestial_light_model_inputs(map, (uint64_t)todtick, &current);
+    celestial_light_model_inputs(region_celestial_for_map(map), (uint64_t)todtick, &current);
     if (current.lunar_age == before.lunar_age) {
         ck_assert(celestial_override_set_phase(CELESTIAL_LUNAR_NEW));
-        celestial_light_model_inputs(map, (uint64_t)todtick, &current);
+        celestial_light_model_inputs(region_celestial_for_map(map), (uint64_t)todtick, &current);
     }
     ck_assert_uint_ne(current.lunar_age, before.lunar_age);
     socket_buffer_clear(cs);

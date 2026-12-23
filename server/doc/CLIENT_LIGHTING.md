@@ -33,8 +33,9 @@ everything away. Concretely:
 - It is fine to disclose light from just around a corner, as tile light levels.
 - It is not fine to disclose creatures, or the current light of objects behind
   walls (source identity, position, count, radius or hue).
-  One decided exception, not implemented yet: the authored room lights in the
-  pieces of [MAP_GEOMETRY.md](MAP_GEOMETRY.md). MAP2 stays coarse.
+  One decided exception: the authored room lights in the pieces of
+  [MAP_GEOMETRY.md](MAP_GEOMETRY.md), sent only to a client that asks for them.
+  MAP2 stays coarse.
 - The **privacy boundary** is the set of tiles already sent to this client: the
   existing LOS code plus the per-socket MAP2 cache, which is cleared on major
   map changes. A tile inside it is *authorized*, whether it is currently

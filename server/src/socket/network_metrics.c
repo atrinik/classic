@@ -31,6 +31,14 @@ static struct {
     uint64_t asset_latency_us[METRICS_SAMPLES];
     size_t asset_latency_count;
     size_t asset_latency_next;
+    uint64_t map_geometry_built;
+    uint64_t map_geometry_built_us;
+    uint64_t map_geometry_built_us_max;
+    uint64_t map_areas;
+    uint64_t map_area_bytes;
+    uint64_t map_pieces;
+    uint64_t map_piece_bytes;
+    uint64_t map_pieces_refused;
     char mapping_method[32];
     uint64_t mapping_open_failures;
     uint64_t mapping_renewal_failures;
@@ -160,6 +168,32 @@ void server_metrics_asset_stream(int active_delta, size_t bytes, bool rejected) 
     metrics.asset_stream_bytes += bytes;
     if (rejected) {
         metrics.asset_stream_rejected++;
+    }
+    pthread_mutex_unlock(&metrics_lock);
+}
+
+void server_metrics_map_geometry_built(uint64_t duration_us) {
+    pthread_mutex_lock(&metrics_lock);
+    metrics.map_geometry_built++;
+    metrics.map_geometry_built_us += duration_us;
+    metrics.map_geometry_built_us_max = MAX(metrics.map_geometry_built_us_max, duration_us);
+    pthread_mutex_unlock(&metrics_lock);
+}
+
+void server_metrics_map_area_sent(size_t bytes) {
+    pthread_mutex_lock(&metrics_lock);
+    metrics.map_areas++;
+    metrics.map_area_bytes += bytes;
+    pthread_mutex_unlock(&metrics_lock);
+}
+
+void server_metrics_map_piece(size_t bytes, bool refused) {
+    pthread_mutex_lock(&metrics_lock);
+    if (refused) {
+        metrics.map_pieces_refused++;
+    } else {
+        metrics.map_pieces++;
+        metrics.map_piece_bytes += bytes;
     }
     pthread_mutex_unlock(&metrics_lock);
 }
@@ -295,6 +329,19 @@ void server_metrics_stats(char *buffer, size_t size) {
                 (uint64_t)metrics.asset_streams_peak,
                 metrics.asset_stream_rejected,
                 metrics.asset_stream_bytes);
+    snprintfcat(buffer,
+                size,
+                "\nMap geometry: built=%" PRIu64 " build_us=%" PRIu64 " build_us_max=%" PRIu64
+                " areas=%" PRIu64 " area_bytes=%" PRIu64 " pieces=%" PRIu64
+                " piece_bytes=%" PRIu64 " refused=%" PRIu64,
+                metrics.map_geometry_built,
+                metrics.map_geometry_built_us,
+                metrics.map_geometry_built_us_max,
+                metrics.map_areas,
+                metrics.map_area_bytes,
+                metrics.map_pieces,
+                metrics.map_piece_bytes,
+                metrics.map_pieces_refused);
     snprintfcat(buffer,
                 size,
                 "\nMapping: method=%s open_failures=%" PRIu64 " renewal_failures=%" PRIu64,

@@ -32,6 +32,7 @@
 
 #include <global.h>
 #include <book_edit.h>
+#include <map_area.h>
 #include <server_main.h>
 #include <initialization.h>
 #include <toolkit/path.h>
@@ -1813,6 +1814,7 @@ void socket_server_post_process(void) {
             }
         }
 
+        map_area_service(pl->cs);
         socket_buffer_write(pl->cs);
     }
     free(players);

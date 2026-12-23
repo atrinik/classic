@@ -336,6 +336,10 @@ socket_command_quest_list(socket_struct *ns, player *pl, uint8_t *data, size_t l
 extern void
 socket_command_clear(socket_struct *ns, player *pl, uint8_t *data, size_t len, size_t pos);
 
+/** The CELESTIAL slot a profile has on a connection, or CELESTIAL_PROTOCOL_SLOT_NONE. */
+extern uint8_t celestial_slot_find(const socket_struct *cs,
+                                   const region_celestial_profile_t *profile);
+
 extern void socket_command_region_exploration(socket_struct *ns,
                                               player *pl,
                                               uint8_t *data,

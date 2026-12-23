@@ -1,9 +1,9 @@
 # Map geometry for the area around the player
 
-Status: accepted design, 2026-12-23. The server can build, store and check pieces
-(`map_geometry.c`), but nothing uses them yet: there is no protocol and no area. The
-wire layouts below are the contract for a client's author; a change to them during
-implementation is made here first.
+Status: implemented in the server, 2026-12-23, except step 4 ("Later"). The store is
+`map_geometry.c`, the area and the commands are `map_area.c`. No client uses it yet;
+the desktop client is not meant to. This document is the contract for a client's
+author; a change to the wire layouts is made here first.
 
 ## Decisions by the maintainer
 
@@ -185,12 +185,15 @@ from pointing it out.
   the area when its rectangle is less than the granted distance from the rectangle
   of the player's map, on levels -6 to +6 relative to it (the range MAP2 uses). The
   area so changes only when the player's map does.
-- The first placement of a map on a level wins, nearest first. Three maps in the
-  world have links that contradict each other; each map is placed once.
+- Each map is placed once, where the walk along the links reaches it first: the
+  player's map, then the maps it links to, then theirs, each map's links in the order
+  1 to 10. Three maps in the world have links that contradict each other, so another
+  order could put them elsewhere.
 - Only maps that come from the map files are offered. Private copies
   (apartments), generated maps and maps created by scripts are not: inside one,
   the area is empty and the client uses MAP2 alone, as today. Such maps are
   small. An ordinary map that links to nothing is an area of one.
+- At most 256 maps are offered; the area ends there. The largest in the world has 145.
 - Only maps of celestial schema 1 are offered. All current maps are.
 - A map whose encoded piece does not fit in one packet is not offered.
 
@@ -200,7 +203,9 @@ from pointing it out.
   name a map, a position or a level.
 - It can ask only for pieces the server has offered it.
 - The server sends one player at most 16 KiB of pieces per tick, whatever is
-  asked.
+  asked. A larger piece goes alone in its tick. Pieces also wait while 16 KiB or more
+  of earlier packets have not left the server, so that a slow connection gets the game
+  first.
 - Reading and encoding is limited to 8 maps per tick for the whole server, about
   1.6 ms. Every map is read at most once per server run, so the whole world costs
   about 0.8 s and 5 MB in total.
@@ -243,29 +248,42 @@ First byte: action.
 | 0, set | `uint8` distance | 0 turns the feature off, the initial state. 1..255 turns it on; the server uses at most its own maximum |
 | 1, get | `uint8` count 1..32, then `uint32` ids | Asks for pieces by the ids of the last `MAP_AREA` |
 
-"Set" is accepted while playing and may be repeated, for example when the player
-zooms out. Every id asked for gets exactly one `MAP_PIECE`; an id already waiting is
-not queued twice and gets one answer. The answer has status 1 if the id is not in
-the area when its turn comes, which is no fault: the area may have changed while the
-request was on its way. At most 256 ids wait per player and are answered in the
-order asked. Ids beyond that get status 1 at once, and may be asked for again.
-Setting distance 0 answers all waiting ids with status 1. A malformed payload is
-logged and ignored, like other malformed game commands. As for them, sending the
-command before the player is in the game ends the connection.
+**Set** is accepted while playing and may be repeated, for example when the player
+zooms out. Every "set" with a distance of at least 1 is answered by a `MAP_AREA`, even
+if the distance stays the same. It comes after the next MAP packet, so within a tick or
+two (Server to client). The server sends no `MAP_AREA` for "set" 0; it answers all
+waiting ids with status 1 and forgets the list. The setting belongs to the connection:
+a client that connects again sends it again.
+
+**Get.** Every id asked for gets exactly one `MAP_PIECE`, except that an id already
+waiting is not queued twice and gets one answer. Ids are looked up in the last
+`MAP_AREA` the server has sent, when their turn comes. An id that is not in it gets
+status 1. That is no fault: the area may have changed while the request was on its way.
+At most 256 ids wait per player and are answered in the order asked. Ids beyond that
+get status 1 at once, and may be asked for again. While the feature is off every id
+gets status 1 at once.
+
+A malformed payload (an unknown action, a count of 0 or above 32, missing or extra
+bytes) is logged and ignored as a whole: no answer comes. As for other game commands,
+sending it before the player is in the game ends the connection. A server whose
+operator has withdrawn the feature does not set the capability bit and ignores the
+command.
 
 ### Server to client: `MAP_AREA`
 
 A complete list; it replaces the previous one. Coordinates belong to the
 player's map named by the last MAP packet of type 1 or 2 before it. It is sent
 after that packet, as soon as every map in it has been read. That is normally the
-same tick. On a freshly started server the largest area takes up to 2.5 seconds, and
-longer while several players wait, because the limit is shared.
+same tick, and then directly after the MAP packet. On a freshly started server the
+largest area takes up to 2.5 seconds, and longer while several players wait, because
+the limit is shared. A MAP packet of type 0 may come between; its map is the same.
+A player who leaves the map before then gets only the list for the new map.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
 | distance | `uint8` | the distance in use |
 | count | `uint16` | 0..256 |
-| per map: id | `uint32` | names the piece for "get"; valid on this connection only |
+| per map: id | `uint32` | names the piece for "get"; a random number, valid on this connection only |
 | x, y | `int16` each | the map's tile (0, 0) in tiles of the player's map |
 | level | `int8` | -6..6 relative to the player's map |
 | sky | `uint8` | 1 open, 2 a map is linked above, 3 sealed |
@@ -276,6 +294,10 @@ longer while several players wait, because the limit is shared.
 
 Link numbers: 1 north, 2 east, 3 south, 4 west, 5 north-east, 6 south-east,
 7 south-west, 8 north-west, 9 up, 10 down.
+
+The player's own map is first, at (0, 0) on level 0, unless the list is empty. The order
+of the rest is the order of placement, so nearer maps tend to come first; a client may
+ask for pieces in any order.
 
 After a MAP packet of type 2 and until the next `MAP_AREA`, a client can keep using
 the old list by shifting it. In old coordinates the new map's origin is the player's
@@ -475,11 +497,15 @@ it. This is the same choice as for doors.
 - Profile inputs are evaluated by region instead of by loaded map.
 - The loader is not thread-safe, so this happens on the server thread under the
   limit above.
-- A player holds the list of ids in the current area and a queue of requested
-  ones: under 4 KiB.
-- Metrics: pieces built, pieces and bytes sent, time spent, requests refused.
-- A setting turns the capability bit off, so an operator can withdraw the feature
-  without a release.
+- `map_area_collect()` follows the links. `draw_client_map()` prepares the area before
+  the MAP packet, so that new profiles are in the `CELESTIAL` before it, and sends the
+  list after it. `map_area_service()` answers requests at the end of each tick.
+- A player with the feature on holds the current list and a queue of requested ids:
+  under 4 KiB. While a list waits to be sent, up to 6 KiB more.
+- The `stats` command has a "Map geometry" line: pieces read with total and longest
+  time, lists and pieces sent with their bytes, and requests refused.
+- `map_area = false` in `server.cfg` turns the capability bit off, so an operator can
+  withdraw the feature without a release.
 
 ### Expected cost
 
@@ -540,8 +566,9 @@ own design.
   build each piece, decode it, and compare it with a freshly loaded map: the same
   top object per layer after the rules, occluder, structure, base light and support
   height. Any object in a piece that breaks a rule fails the test.
-- Placement: for every map, each tile of a 32 × 32 view resolves through
-  `spatial_resolve()` to the map and tile the area gives.
+- Placement (also in `server-map-geometry`): for every map, sampled tiles of a 32 × 32
+  view on all levels resolve through `spatial_resolve()` to the map and tile the area
+  gives.
 - Unit fixtures: door, gate, roof, invisible wall, hidden floor object, item,
   creature, scripted visibility, secret passage, room light on layer 0, exit under
   cover, multi-part object at a map edge, oversized and unreadable map.
@@ -549,9 +576,10 @@ own design.
   unloading a map change neither digest nor area.
 - Building an area changes no map's residency, no sight or light epoch and no
   global table; the beacon of a loaded map is still found afterwards.
-- Protocol: exact bytes, truncated and oversized requests, ids never offered,
-  unsent pieces after an area change, the 16 KiB and 8-map limits, off and on
-  again, reconnect.
+- Protocol (`tests/unit/server/map_area.c`): exact bytes, truncated, oversized and
+  unknown requests, ids never offered, unsent pieces after an area change, a full
+  queue, the 16 KiB and 8-map limits, off and on again, a new connection, the
+  operator's setting, and profiles of maps the view does not show.
 - Desktop client: packets on the walking route are byte for byte the same; its
   capability mask is unchanged.
 - The measurements above, repeated on the real implementation.

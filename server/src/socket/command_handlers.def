@@ -28,3 +28,4 @@ ATRINIK_SERVER_COMMAND_HANDLER(ACCESS_AUTH, socket_command_access_auth, ACCESS, 
 ATRINIK_SERVER_COMMAND_HANDLER(ACCESS_ADMIN, socket_command_access_admin, PLAYING, false)
 
 ATRINIK_SERVER_COMMAND_HANDLER(BOOK_EDIT, socket_command_book_edit, PLAYING, true)
+ATRINIK_SERVER_COMMAND_HANDLER(MAP_AREA, socket_command_map_area, PLAYING, false)

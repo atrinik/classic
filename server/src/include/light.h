@@ -30,6 +30,8 @@
 #include <stdint.h>
 #include <toolkit/celestial_model.h>
 
+struct region_celestial_profile;
+
 /**
  * @file
  * Public declarations for the corresponding server module.
@@ -112,9 +114,9 @@ extern uint64_t light_occluder_combine(uint64_t first, uint64_t second);
  * implicit fallback applies only when no object authors the face. */
 extern uint64_t light_occluder_finish(uint64_t bits);
 
-/** The shared celestial model's inputs for one map and gameplay hour: its
- * effective profile's light constants and phases, any lunar override applied. */
-extern void celestial_light_model_inputs(const mapstruct *map,
+/** The shared celestial model's inputs for one region profile and gameplay
+ * hour: the profile's light constants and phases, any lunar override applied. */
+extern void celestial_light_model_inputs(const struct region_celestial_profile *profile,
                                          uint64_t absolute_hour,
                                          celestial_model_inputs_t *inputs);
 

@@ -23,13 +23,16 @@
 #include <map_geometry.h>
 #include <object.h>
 #include <plugin.h>
+#include <region.h>
 #include <toolkit/map_protocol.h>
 #include <toolkit/packet.h>
 
 #include <openssl/evp.h>
+#include <openssl/rand.h>
 #include <zlib.h>
 
 static map_geometry_t *geometries;
+static map_geometry_t *geometries_by_id;
 
 map_geometry_choice_t map_geometry_choose(const object *op) {
     HARD_ASSERT(op != NULL);
@@ -342,6 +345,7 @@ static bool geometry_build(map_geometry_t *geometry) {
         geometry->width = (uint8_t)MAP_WIDTH(map);
         geometry->height = (uint8_t)MAP_HEIGHT(map);
         geometry->sky = map->celestial_sky_above;
+        geometry->profile = region_celestial_for_map(map);
         geometry->size = (uint32_t)piece.size;
         geometry->data = xrealloc(data, data_size);
         geometry->data_size = data_size;
@@ -379,11 +383,24 @@ const map_geometry_t *map_geometry_get(const char *path) {
     geometry->path = xstrdup(path);
     geometry->offered = geometry_build(geometry);
     HASH_ADD_KEYPTR(hh, geometries, geometry->path, strlen(geometry->path), geometry);
+    if (geometry->offered) {
+        map_geometry_t *other;
+        do {
+            if (RAND_bytes((unsigned char *)&geometry->id, sizeof(geometry->id)) != 1) {
+                LOG(ERROR, "No random ID for the geometry of map %s; not offered.", path);
+                geometry->offered = false;
+                return geometry;
+            }
+            HASH_FIND(hh_id, geometries_by_id, &geometry->id, sizeof(geometry->id), other);
+        } while (other != NULL);
+        HASH_ADD(hh_id, geometries_by_id, id, sizeof(geometry->id), geometry);
+    }
     return geometry;
 }
 
 void map_geometry_deinit(void) {
     map_geometry_t *geometry, *tmp;
+    HASH_CLEAR(hh_id, geometries_by_id);
     HASH_ITER(hh, geometries, geometry, tmp) {
         HASH_DEL(geometries, geometry);
         for (size_t i = 0; i < TILED_NUM; i++) {

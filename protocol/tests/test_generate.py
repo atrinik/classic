@@ -21,8 +21,8 @@ class GenerateTests(unittest.TestCase):
         self.assertEqual(schema["item_name_size"], 128)
         self.assertEqual(schema["item_extra_message_size"], 256)
         self.assertEqual(schema["player_status"]["max_statuses"], 48)
-        self.assertEqual(len(schema["client_to_server"]), 27)
-        self.assertEqual(len(schema["server_to_client"]), 36)
+        self.assertEqual(len(schema["client_to_server"]), 28)
+        self.assertEqual(len(schema["server_to_client"]), 38)
 
     def test_book_edit_preserves_published_access_command_ids(self) -> None:
         schema = GENERATE.load_schema(ROOT / "schema/game-commands.json")
@@ -38,6 +38,14 @@ class GenerateTests(unittest.TestCase):
         s2c = {entry["symbol"]: entry["id"] for entry in schema["server_to_client"]}
         self.assertEqual(s2c["CELESTIAL"], 34)
         self.assertEqual(s2c["CELESTIAL_STRUCTURE"], 35)
+
+    def test_map_geometry_is_appended_after_published_ids(self) -> None:
+        schema = GENERATE.load_schema(ROOT / "schema/game-commands.json")
+        c2s = {entry["symbol"]: entry["id"] for entry in schema["client_to_server"]}
+        s2c = {entry["symbol"]: entry["id"] for entry in schema["server_to_client"]}
+        self.assertEqual((c2s["MAP_AREA"], s2c["MAP_AREA"], s2c["MAP_PIECE"]), (27, 36, 37))
+        self.assertEqual(schema["protocol_version"], 1085)
+
     def test_depth_targeting_preserves_published_target_command_ids(self) -> None:
         schema = GENERATE.load_schema(ROOT / "schema/game-commands.json")
         c2s = {entry["symbol"]: entry["id"] for entry in schema["client_to_server"]}

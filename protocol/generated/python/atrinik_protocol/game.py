@@ -64,6 +64,7 @@ class ClientToServerCommand(IntEnum):
     ACCESS_ADMIN = 24
     REGION_EXPLORATION = 25
     BOOK_EDIT = 26
+    MAP_AREA = 27
 
 
 class ServerToClientCommand(IntEnum):
@@ -103,3 +104,5 @@ class ServerToClientCommand(IntEnum):
     BOOK_EDIT = 33
     CELESTIAL = 34
     CELESTIAL_STRUCTURE = 35
+    MAP_AREA = 36
+    MAP_PIECE = 37
