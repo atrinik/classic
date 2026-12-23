@@ -599,6 +599,84 @@ START_TEST(test_area_changes_with_the_map) {
     ck_assert_uint_eq(read_area(find(&sent, CLIENT_CMD_MAP_AREA), &distance, entries), 0);
     ck_assert_ptr_null(map_geometry_find("/far"));
     map->map_flags &= ~MAP_FLAG_UNIQUE;
+
+    /* Nor a map the server makes up beyond the last map file. */
+    mapstruct *last = ready_map_name("/grid/m_1_1", NULL, 0);
+    map = ready_map_name("/grid/m_1_9", last, 0);
+    ck_assert_ptr_nonnull(map);
+    ck_assert(object_enter_map(pl, NULL, map, 1, 1, true));
+    sent = tick(pl);
+    ck_assert_uint_eq(read_area(find(&sent, CLIENT_CMD_MAP_AREA), &distance, entries), 0);
+    ck_assert_ptr_null(map_geometry_find("/grid/m_1_9"));
+}
+END_TEST
+
+/** A second player, with a connection of its own. */
+static object *enter_another(const char *path) {
+    object *pl = player_get_dummy(NULL, NULL);
+    ck_assert(object_enter_map(pl, NULL, ready_map_name(path, NULL, 0), 2, 2, true));
+    draw_client_map(pl);
+    socket_buffer_clear(CONTR(pl)->cs);
+    return pl;
+}
+
+START_TEST(test_connections_are_separate) {
+    write_grid(1, 8);
+    object *pl = enter("/grid/m_1_1");
+    set(pl, 64);
+    tick(pl);
+    uint32_t id = map_geometry_find("/grid/m_1_1")->id;
+    /* A new connection starts without the feature and its list. */
+    object *other = enter_another("/grid/m_1_1");
+    ck_assert_ptr_null(CONTR(other)->cs->map_area);
+    get(other, &id, 1);
+    sent_t sent = sent_commands(other);
+    ck_assert_uint_eq(sent.count, 1);
+    check_piece(sent.packets[0], id, NULL);
+    sent = tick(other);
+    ck_assert_ptr_null(find(&sent, CLIENT_CMD_MAP_AREA));
+}
+END_TEST
+
+/** The map files read so far of the n x n grid. */
+static size_t grid_read(int n) {
+    size_t known = 0;
+    char path[MAX_BUF];
+    for (int i = 0; i < n * n; i++) {
+        snprintf(VS(path), "/grid/m_%d_%d", i % n + 1, i / n + 1);
+        known += map_geometry_find(path) != NULL;
+    }
+    return known;
+}
+
+START_TEST(test_players_share_the_reads_and_may_leave) {
+    write_grid(8, 16);
+    write_map("/alone", 8, "", "");
+    object *pl = enter("/grid/m_1_1");
+    object *other = enter_another("/grid/m_8_8");
+    map_geometry_deinit();
+    set(pl, 64);
+    set(other, 64);
+    for (size_t round = 1; round <= 2; round++) {
+        pticks++;
+        draw_client_map(pl);
+        draw_client_map(other);
+        ck_assert_uint_eq(grid_read(8), MAP_AREA_TICK_READS * round);
+    }
+    sent_t sent = sent_commands(pl);
+    ck_assert_ptr_null(find(&sent, CLIENT_CMD_MAP_AREA));
+
+    /* Gone before its area was read: only the new map's list comes. */
+    ck_assert(object_enter_map(pl, NULL, ready_map_name("/alone", NULL, 0), 1, 1, true));
+    uint8_t distance;
+    entry_t entries[MAP_AREA_MAPS_MAX];
+    sent = tick(pl);
+    ck_assert_uint_eq(read_area(find(&sent, CLIENT_CMD_MAP_AREA), &distance, entries), 1);
+    ck_assert_uint_eq(entries[0].id, map_geometry_find("/alone")->id);
+    for (int i = 0; i < 8; i++) {
+        sent = tick(pl);
+        ck_assert_ptr_null(find(&sent, CLIENT_CMD_MAP_AREA));
+    }
 }
 END_TEST
 
@@ -688,7 +766,23 @@ START_TEST(test_operator_can_withdraw_it) {
     set(pl, 64);
     ck_assert_ptr_null(CONTR(pl)->cs->map_area);
     get(pl, (const uint32_t[]){1}, 1);
-    ck_assert_uint_eq(sent_commands(pl).count, 0);
+    sent_t sent = sent_commands(pl);
+    ck_assert_uint_eq(sent.count, 1);
+    check_piece(sent.packets[0], 1, NULL);
+
+    /* While in use, what waits is refused and no list comes any more. */
+    settings.map_area = true;
+    set(pl, 64);
+    tick(pl);
+    uint32_t id = map_geometry_find("/grid/m_1_1")->id;
+    socket_buffer_clear(CONTR(pl)->cs);
+    get(pl, &id, 1);
+    settings.map_area = false;
+    map_area_service(CONTR(pl)->cs);
+    sent = sent_commands(pl);
+    ck_assert_uint_eq(sent.count, 1);
+    check_piece(sent.packets[0], id, NULL);
+    ck_assert_ptr_null(CONTR(pl)->cs->map_area);
 }
 END_TEST
 
@@ -710,6 +804,8 @@ static Suite *suite(void) {
     tcase_add_test(tc_core, test_area_changes_with_the_map);
     tcase_add_test(tc_core, test_new_map_packet_always_brings_a_list);
     tcase_add_test(tc_core, test_light_of_the_area_comes_first);
+    tcase_add_test(tc_core, test_connections_are_separate);
+    tcase_add_test(tc_core, test_players_share_the_reads_and_may_leave);
     tcase_add_test(tc_core, test_operator_can_withdraw_it);
     return s;
 }

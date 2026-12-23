@@ -29,8 +29,9 @@
 /** Most ids in one request, and most that wait for one player. */
 #define MAP_AREA_REQUEST_MAX 32
 #define MAP_AREA_WAITING_MAX 256
-/** Bytes of pieces one player gets in a tick. */
+/** Bytes of pieces, and answers of any size, one player gets in a tick. */
 #define MAP_AREA_TICK_BYTES 16384U
+#define MAP_AREA_TICK_ANSWERS 32
 /** Map files read in a tick for all players together. */
 #define MAP_AREA_TICK_READS 8
 
@@ -90,8 +91,11 @@ bool map_area_collect(const char *path, int distance, map_area_place_t *places, 
 /** Make the area ready before a MAP packet for a map is built. No effect while
  * the feature is off. */
 void map_area_prepare(socket_struct *cs, const mapstruct *map, bool map_changed);
-/** Send a prepared area right after the MAP packet for its map. */
-void map_area_send(socket_struct *cs, const mapstruct *map);
+/** Send a prepared area right after the MAP packet for its map. Without one, a
+ * packet that changed the map leaves the client's list out of date. */
+void map_area_send(socket_struct *cs, const mapstruct *map, bool map_changed);
+/** Forget a prepared area whose MAP packet was not sent. */
+void map_area_discard(socket_struct *cs);
 /** Answer waiting requests within the tick's limit. */
 void map_area_service(socket_struct *cs);
 /** Turn the feature off and forget everything, without telling the client. */

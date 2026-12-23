@@ -760,8 +760,11 @@ void draw_client_map(object *pl) {
     celestial_dependencies_cache_begin();
     draw_client_map2(pl);
     celestial_dependencies_cache_end();
-    if (!player_connection_is_current(pl, player_count, view_player, view_socket) ||
-        view_socket->target_map_published_map == NULL) {
+    if (!player_connection_is_current(pl, player_count, view_player, view_socket)) {
+        return;
+    }
+    map_area_discard(view_socket);
+    if (view_socket->target_map_published_map == NULL) {
         return;
     }
 
@@ -3405,7 +3408,7 @@ void draw_client_map2(object *pl) {
     for (uint16_t i = 0; i < continuation_packet_count; i++) {
         socket_send_packet(CONTR(pl)->cs, continuation_packets[i]);
     }
-    map_area_send(view_socket, pl->map);
+    map_area_send(view_socket, pl->map, CONTR(pl)->map_update_cmd != MAP_UPDATE_CMD_SAME);
     socket_struct *published_cs = CONTR(pl)->cs;
     published_cs->target_map_published_depths = 0;
     if (published_cs->state != ST_DEAD && published_cs->state != ST_ZOMBIE) {

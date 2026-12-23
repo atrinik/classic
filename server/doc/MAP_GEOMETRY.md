@@ -53,7 +53,8 @@ of the work:
 What really stands there reaches the client through MAP2 when the player sees
 it, and wins over the piece (Composition).
 
-The desktop client does not use any of this, and its packets do not change.
+The desktop client does not use any of this, and its packets do not change, except for
+one capability bit it ignores (Discovery).
 
 ## Measurements
 
@@ -203,7 +204,7 @@ from pointing it out.
   name a map, a position or a level.
 - It can ask only for pieces the server has offered it.
 - The server sends one player at most 16 KiB of pieces per tick, whatever is
-  asked. A larger piece goes alone in its tick. Pieces also wait while 16 KiB or more
+  asked, in at most 32 answers. A larger piece goes alone in its tick. Pieces also wait while 16 KiB or more
   of earlier packets have not left the server, so that a slow connection gets the game
   first.
 - Reading and encoding is limited to 8 maps per tick for the whole server, about
@@ -216,15 +217,17 @@ The corner of the widest view is about 52 tiles away, so 64 covers it with a mar
 
 ### Discovery
 
-Bit `0x04` of the capability byte in the SETUP answer for
-`CMD_SETUP_ASSET_TRANSPORT` means "map geometry, format 1".
+The client puts the byte 4 (`CMD_SETUP_ASSET_TRANSPORT`), which has no payload, into
+its `SETUP` command. The answer holds the same byte followed by one capability byte.
+Bit `0x04` of that byte means "map geometry, format 1"; bits 0x01 and 0x02 belong to
+the transport of files.
 
 This needs **no new protocol version**; revision 1085 stays:
 
 - The server answers that subtype only to a client that asked for it. The desktop
   client always asks, and masks the answer to the bits it knows
   (`asset_transport_capabilities` in `client/src/client/asset.c`), so the new bit
-  has no effect there. `ASSET_TRANSPORT_CAP_ALL` keeps its present value; the
+  has no effect there. That byte is the only one that changes for it. `ASSET_TRANSPORT_CAP_ALL` keeps its present value; the
   server gets a mask of its own for what it offers.
 - New commands get the next free numbers. The server sends them only to a client
   that turned the feature on, and a client may send them only after seeing the
@@ -249,9 +252,10 @@ First byte: action.
 | 1, get | `uint8` count 1..32, then `uint32` ids | Asks for pieces by the ids of the last `MAP_AREA` |
 
 **Set** is accepted while playing and may be repeated, for example when the player
-zooms out. Every "set" with a distance of at least 1 is answered by a `MAP_AREA`, even
-if the distance stays the same. It comes after the next MAP packet, so within a tick or
-two (Server to client). The server sends no `MAP_AREA` for "set" 0; it answers all
+zooms out. After a "set" with a distance of at least 1 a new `MAP_AREA` comes, even if
+the distance stays the same, as described under Server to client. Several sent before
+that list are answered together by one with the last distance; so a client compares
+the list's distance and does not count answers. A "set" 0 before it cancels it. The server sends no `MAP_AREA` for "set" 0; it answers all
 waiting ids with status 1 and forgets the list. The setting belongs to the connection:
 a client that connects again sends it again.
 
@@ -265,9 +269,12 @@ gets status 1 at once.
 
 A malformed payload (an unknown action, a count of 0 or above 32, missing or extra
 bytes) is logged and ignored as a whole: no answer comes. As for other game commands,
-sending it before the player is in the game ends the connection. A server whose
-operator has withdrawn the feature does not set the capability bit and ignores the
-command.
+sending it before the player is in the game ends the connection.
+
+An operator can withdraw the feature. The capability bit is then clear, "set" counts as
+"set" 0, and every id gets status 1. If that happens while a client uses it, waiting ids
+get status 1 and no further list comes. The client can go on with what it has or fall
+back to MAP2 alone; to try again it sends "set".
 
 ### Server to client: `MAP_AREA`
 
@@ -276,7 +283,8 @@ player's map named by the last MAP packet of type 1 or 2 before it. It is sent
 after that packet, as soon as every map in it has been read. That is normally the
 same tick, and then directly after the MAP packet. On a freshly started server the
 largest area takes up to 2.5 seconds, and longer while several players wait, because
-the limit is shared. A MAP packet of type 0 may come between; its map is the same.
+the limit is shared. MAP packets of type 0 (same map) and type 3 (continuations) may
+come between; the coordinates still belong to the last one of type 1 or 2.
 A player who leaves the map before then gets only the list for the new map.
 
 | Field | Type | Meaning |
@@ -578,8 +586,9 @@ own design.
   global table; the beacon of a loaded map is still found afterwards.
 - Protocol (`tests/unit/server/map_area.c`): exact bytes, truncated, oversized and
   unknown requests, ids never offered, unsent pieces after an area change, a full
-  queue, the 16 KiB and 8-map limits, off and on again, a new connection, the
-  operator's setting, and profiles of maps the view does not show.
+  queue, the 16 KiB and 8-map limits, two players sharing the latter, leaving a map
+  before its area is read, off and on again, a second connection, the operator's
+  setting, and profiles of maps the view does not show.
 - Desktop client: packets on the walking route are byte for byte the same; its
   capability mask is unchanged.
 - The measurements above, repeated on the real implementation.

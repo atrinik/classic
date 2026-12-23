@@ -1363,6 +1363,7 @@ mapstruct *load_original_map(const char *filename, mapstruct *originator, int fl
         m->width = originator->width;
         m->height = originator->height;
         m->map_flags = originator->map_flags | MAP_FLAG_NO_SAVE;
+        m->generated = true;
     }
 
     allocate_map(m);

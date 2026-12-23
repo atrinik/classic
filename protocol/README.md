@@ -27,6 +27,13 @@ it must discard a staged half, since the server never resends one
 ([client celestial contract](../server/doc/CLIENT_CELESTIAL.md)). Published
 command IDs are unchanged.
 
+Map geometry adds client-to-server `MAP_AREA` (ID 27) and server-to-client
+`MAP_AREA` (ID 36) and `MAP_PIECE` (ID 37) without a new protocol version. A
+capability bit announces them, and only a client that turns the feature on gets
+them; the desktop client does not. See the
+[map geometry contract](../server/doc/MAP_GEOMETRY.md) for framing, limits and
+how a client uses the pieces.
+
 Protocol v1083 adds the paired `BOOK_EDIT` commands for bounded book editing,
 copying and permanent signing. Published access and exploration command IDs are preserved;
 BOOK_EDIT is appended at client-to-server ID 26 and server-to-client ID 33. The authored

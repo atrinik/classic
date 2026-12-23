@@ -127,7 +127,7 @@ bool map_area_collect(const char *path, int distance, map_area_place_t *places, 
 /** Whether a running map stands for a map file of the content. Checked before
  * its path reaches the store, which keeps every path it was asked for. */
 static bool map_is_authored(const mapstruct *map) {
-    return !MAP_UNIQUE(map) && strncmp(map->path, "/random/", 8) != 0 &&
+    return !MAP_UNIQUE(map) && !map->generated && strncmp(map->path, "/random/", 8) != 0 &&
            strncmp(map->path, "/python-maps/", 13) != 0;
 }
 
@@ -136,8 +136,7 @@ void map_area_prepare(socket_struct *cs, const mapstruct *map, bool map_changed)
     if (area == NULL) {
         return;
     }
-    free(area->next);
-    area->next = NULL;
+    map_area_discard(cs);
     area->stale |= map_changed;
     if (!area->stale) {
         return;
@@ -153,9 +152,13 @@ void map_area_prepare(socket_struct *cs, const mapstruct *map, bool map_changed)
     memcpy(area->next->places, places, count * sizeof(*places));
 }
 
-void map_area_send(socket_struct *cs, const mapstruct *map) {
+void map_area_send(socket_struct *cs, const mapstruct *map, bool map_changed) {
     map_area_t *area = cs->map_area;
-    if (area == NULL || area->next == NULL || area->next->map != map) {
+    if (area == NULL) {
+        return;
+    }
+    if (area->next == NULL || area->next->map != map) {
+        area->stale |= map_changed;
         return;
     }
     map_area_list_t *list = area->next;
@@ -191,6 +194,13 @@ void map_area_send(socket_struct *cs, const mapstruct *map) {
     socket_send_packet(cs, packet);
 }
 
+void map_area_discard(socket_struct *cs) {
+    if (cs->map_area != NULL) {
+        free(cs->map_area->next);
+        cs->map_area->next = NULL;
+    }
+}
+
 /** Answer one id; NULL refuses it. */
 static void send_piece(socket_struct *cs, uint32_t id, const map_geometry_t *geometry) {
     size_t size = geometry != NULL ? geometry->data_size : 0;
@@ -209,14 +219,34 @@ static void send_piece(socket_struct *cs, uint32_t id, const map_geometry_t *geo
     socket_send_packet(cs, packet);
 }
 
+static void set_distance(socket_struct *cs, uint8_t distance) {
+    map_area_t *area = cs->map_area;
+    if (distance == 0) {
+        for (size_t i = 0; area != NULL && i < area->waiting_count; i++) {
+            send_piece(cs, area->waiting[(area->waiting_first + i) % MAP_AREA_WAITING_MAX], NULL);
+        }
+        map_area_off(cs);
+        return;
+    }
+    if (area == NULL) {
+        area = cs->map_area = xcalloc(1, sizeof(*area));
+    }
+    area->distance = MIN(distance, MAP_AREA_DISTANCE_MAX);
+    area->stale = true;
+}
+
 void map_area_service(socket_struct *cs) {
+    if (!settings.map_area) {
+        /* The operator withdrew it while the server runs. */
+        set_distance(cs, 0);
+    }
     map_area_t *area = cs->map_area;
     /* Play goes first: while the connection is behind, pieces wait. */
     if (area == NULL || cs->packet_queue_bytes >= MAP_AREA_TICK_BYTES) {
         return;
     }
     size_t sent = 0;
-    while (area->waiting_count != 0) {
+    for (int answers = 0; answers < MAP_AREA_TICK_ANSWERS && area->waiting_count != 0; answers++) {
         uint32_t id = area->waiting[area->waiting_first];
         const map_geometry_t *geometry = NULL;
         for (size_t i = 0; i < area->count && geometry == NULL; i++) {
@@ -264,22 +294,6 @@ static bool request_waits(const map_area_t *area, uint32_t id) {
     return false;
 }
 
-static void set_distance(socket_struct *cs, uint8_t distance) {
-    map_area_t *area = cs->map_area;
-    if (distance == 0) {
-        for (size_t i = 0; area != NULL && i < area->waiting_count; i++) {
-            send_piece(cs, area->waiting[(area->waiting_first + i) % MAP_AREA_WAITING_MAX], NULL);
-        }
-        map_area_off(cs);
-        return;
-    }
-    if (area == NULL) {
-        area = cs->map_area = xcalloc(1, sizeof(*area));
-    }
-    area->distance = MIN(distance, MAP_AREA_DISTANCE_MAX);
-    area->stale = true;
-}
-
 void socket_command_map_area(socket_struct *ns, player *pl, uint8_t *data, size_t len, size_t pos) {
     (void)pl;
     packet_reader_t reader;
@@ -299,12 +313,8 @@ void socket_command_map_area(socket_struct *ns, player *pl, uint8_t *data, size_
     if (!packet_reader_finish(&reader)) {
         return;
     }
-    if (!settings.map_area) {
-        LOG(DEVEL, "Ignored a map area command: map geometry is not offered.");
-        return;
-    }
     if (action == MAP_AREA_ACTION_SET) {
-        set_distance(ns, value);
+        set_distance(ns, settings.map_area ? value : 0);
         return;
     }
     for (size_t i = 0; i < count; i++) {
