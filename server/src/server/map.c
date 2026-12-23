@@ -342,6 +342,13 @@ static int relative_tile_position_rec(mapstruct *map1,
             if (map1->tile_path[i] ||
                 (map1->tile_map[i] != NULL && map1->tile_map[i]->in_memory == MAP_IN_MEMORY)) {
                 if (map1->tile_map[i] == NULL || map1->tile_map[i]->in_memory != MAP_IN_MEMORY) {
+                    /* On the last hop only map2 itself can match, so do not
+                     * load a tile that is known to be another map. A unique
+                     * map's tile paths do not name its loaded neighbours. */
+                    if (level <= 0 && !MAP_UNIQUE(map1) && map1->tile_path[i] != map2->path) {
+                        continue;
+                    }
+
                     if (flags & RV_NO_LOAD || !load_and_link_tiled_map(map1, i)) {
                         continue;
                     }

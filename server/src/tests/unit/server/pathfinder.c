@@ -276,6 +276,96 @@ START_TEST(test_non_resident_tiled_maps_respect_map_load_budget) {
 }
 END_TEST
 
+static int count_resident_maps(void) {
+    int count = 0;
+    mapstruct *map;
+    DL_FOREACH(first_map, map) {
+        if (map->in_memory == MAP_IN_MEMORY) {
+            count++;
+        }
+    }
+    return count;
+}
+
+static mapstruct *load_test_map(const char *path) {
+    mapstruct *map = ready_map_name(path, NULL, 0);
+    ck_assert_msg(map != NULL, "could not load %s", path);
+    return map;
+}
+
+static object *insert_test_monster(mapstruct *map, int x, int y) {
+    object *monster = arch_get("orc_outlaw");
+    ck_assert_ptr_nonnull(monster);
+    monster->x = x;
+    monster->y = y;
+    monster = object_insert_map(monster, map, NULL, INS_NO_MERGE | INS_NO_WALK_ON);
+    ck_assert_ptr_nonnull(monster);
+    return monster;
+}
+
+/* Fort Ghzal, where production searches loaded up to about 200 maps each. */
+START_TEST(test_distance_measurement_loads_no_extra_maps) {
+    static const char *const goals[] = {
+        "/shattered_islands/world_5_67",
+        "/shattered_islands/world_4_66",
+        "/shattered_islands/world_7_68",
+    };
+    mapstruct *source = load_test_map("/shattered_islands/world_5_66");
+    mapstruct *goal = load_test_map(goals[_i]);
+    object *monster = insert_test_monster(source, 6, 10);
+
+    path_search_options_t options;
+    path_search_options_init(&options);
+    options.return_partial = true;
+    int before = count_resident_maps();
+    path_result_t result = path_search(monster, source, 6, 10, goal, 2, 2, &options, NULL);
+    int loaded = count_resident_maps() - before;
+
+    ck_assert_ptr_nonnull(result.path);
+    ck_assert_uint_le(result.map_loads, options.max_map_loads);
+    /* Relating the start to the goal may load the maps around the start; the
+     * search itself adds only its budget. */
+    ck_assert_msg(loaded <= TILED_NUM + (int)options.max_map_loads, "loaded %d maps", loaded);
+    path_result_free(&result);
+}
+END_TEST
+
+/* A budget-limited search may return part of a route, or none beyond its start
+ * until later searches have loaded more maps. Following the parts and searching
+ * again must still reach a target several maps away. */
+START_TEST(test_repeated_partial_routes_reach_distant_target) {
+    static const char *const goals[] = {
+        "/shattered_islands/world_3_66",
+        "/shattered_islands/world_7_66",
+        "/shattered_islands/world_3_64",
+        "/shattered_islands/world_5_68",
+    };
+    mapstruct *map = load_test_map("/shattered_islands/world_5_66");
+    mapstruct *goal = load_test_map(goals[_i]);
+    object *monster = insert_test_monster(map, 6, 10);
+    int x = 6;
+    int y = 10;
+
+    bool found = false;
+    int searches = 0;
+    while (!found && searches < 12) {
+        path_search_options_t options;
+        path_search_options_init(&options);
+        options.return_partial = true;
+        path_result_t result = path_search(monster, map, x, y, goal, 12, 12, &options, NULL);
+        path_node_t *last = path_last(result.path);
+        ck_assert_msg(last != NULL, "search %d has no route", searches);
+        found = result.status == PATH_STATUS_FOUND;
+        map = last->map;
+        x = last->x;
+        y = last->y;
+        path_result_free(&result);
+        searches++;
+    }
+    ck_assert_msg(found, "not reached after %d searches", searches);
+}
+END_TEST
+
 START_TEST(test_click_to_move_search_is_view_bounded) {
     path_search_options_t click;
     path_search_options_init_click(&click);
@@ -386,6 +476,8 @@ static Suite *suite(void) {
     tcase_add_test(tc_core, test_tiled_border_uses_alternate_open_crossing);
     tcase_add_test(tc_core, test_resident_tiled_crossings_spend_no_map_load_budget);
     tcase_add_test(tc_core, test_non_resident_tiled_maps_respect_map_load_budget);
+    tcase_add_loop_test(tc_core, test_distance_measurement_loads_no_extra_maps, 0, 3);
+    tcase_add_loop_test(tc_core, test_repeated_partial_routes_reach_distant_target, 0, 4);
     tcase_add_test(tc_core, test_click_to_move_search_is_view_bounded);
     tcase_add_test(tc_core, test_results_remain_isolated_across_searches);
     tcase_add_test(tc_core, test_weighted_terrain_is_avoided);

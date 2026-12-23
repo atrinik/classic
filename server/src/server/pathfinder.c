@@ -135,9 +135,10 @@ static double path_greed = 1.0;
 static size_t path_max_generated = 10000U;
 
 /**
- * Default number of non-resident tiled maps one search may load. Expanding a
- * large search into unloaded overworld tiles otherwise performs synchronous
- * disk loads on the game thread for every crossing.
+ * Default number of non-resident maps one search may load while expanding
+ * tiled crossings and exits. Expanding a large search into unloaded overworld
+ * tiles otherwise performs synchronous disk loads on the game thread for every
+ * crossing.
  */
 #define PATH_DEFAULT_MAX_MAP_LOADS 2U
 TOOLKIT_API(IMPORTS(clioptions), DEPENDS(logger));
@@ -700,8 +701,16 @@ typedef struct path_state_key {
     int16_t y;
 } path_state_key_t;
 
+/** Offset from a state to the goal. */
+typedef struct path_distance {
+    int64_t x;
+    int64_t y;
+    int64_t z;
+} path_distance_t;
+
 typedef struct path_state {
     path_state_key_t key;
+    path_distance_t distance;
     atrinik_pf_state_id id;
     bool exit_landing;
     UT_hash_handle hh;
@@ -712,8 +721,7 @@ typedef struct server_path_adapter {
     mapstruct *goal_map;
     int goal_x;
     int goal_y;
-    int64_t start_distance_x;
-    int64_t start_distance_y;
+    path_distance_t start_distance;
     path_state_t *states;
     path_state_t **states_by_id;
     size_t state_count;
@@ -721,11 +729,23 @@ typedef struct server_path_adapter {
     path_visualizer_t **visualizer;
     uint32_t visualizer_id;
     bool out_of_memory;
-    /** Remaining tiled-map loads; SIZE_MAX means unlimited. */
+    /** Remaining map loads; SIZE_MAX means unlimited. */
     size_t map_loads_remaining;
-    /** Tiled-map loads attempted by this search. */
+    /** Map loads attempted by this search. */
     size_t map_loads;
 } server_path_adapter_t;
+
+/** Spend one map load, or return false when the budget is exhausted. */
+static bool path_map_load_reserve(server_path_adapter_t *adapter) {
+    if (adapter->map_loads_remaining == 0U) {
+        return false;
+    }
+    if (adapter->map_loads_remaining != SIZE_MAX) {
+        adapter->map_loads_remaining--;
+    }
+    adapter->map_loads++;
+    return true;
+}
 
 /**
  * Resolve coordinates like get_map_from_coord(), following only tiled maps that
@@ -750,14 +770,7 @@ path_map_from_coord(server_path_adapter_t *adapter, mapstruct *m, int *x, int *y
 
         mapstruct *next = m->tile_map[tile];
         if (next == NULL || next->in_memory != MAP_IN_MEMORY) {
-            if (adapter->map_loads_remaining == 0U) {
-                return NULL;
-            }
-            if (adapter->map_loads_remaining != SIZE_MAX) {
-                adapter->map_loads_remaining--;
-            }
-            adapter->map_loads++;
-            return get_map_from_coord(m, x, y);
+            return path_map_load_reserve(adapter) ? get_map_from_coord(m, x, y) : NULL;
         }
 
         switch (tile) {
@@ -831,8 +844,25 @@ static uint64_t path_saturating_cross(int64_t a, int64_t b, int64_t c, int64_t d
     return left > right ? left - right : right - left;
 }
 
-static uint64_t
-path_heuristic_value(const server_path_adapter_t *adapter, mapstruct *map, int x, int y) {
+/** Resolve an exit's destination, loading it only within the load budget. */
+static mapstruct *
+path_exit_destination(server_path_adapter_t *adapter, object *exit, int *x, int *y) {
+    mapstruct *map = exit_get_destination(exit, x, y, false);
+    if (map != NULL && map->in_memory == MAP_IN_MEMORY) {
+        return map;
+    }
+    return path_map_load_reserve(adapter) ? exit_get_destination(exit, x, y, true) : NULL;
+}
+
+/**
+ * Measure the distance to the goal through maps that are already in memory.
+ * This runs for many states of a search, so it must never load a map.
+ */
+static bool path_distance_measure(const server_path_adapter_t *adapter,
+                                  mapstruct *map,
+                                  int x,
+                                  int y,
+                                  path_distance_t *distance) {
     rv_vector rv;
     if (!get_rangevector_from_mapcoords(map,
                                         x,
@@ -841,24 +871,34 @@ path_heuristic_value(const server_path_adapter_t *adapter, mapstruct *map, int x
                                         adapter->goal_x,
                                         adapter->goal_y,
                                         &rv,
-                                        RV_RECURSIVE_SEARCH | RV_NO_DISTANCE)) {
-        return UINT64_MAX;
+                                        RV_RECURSIVE_SEARCH | RV_NO_LOAD | RV_NO_DISTANCE)) {
+        return false;
     }
+    *distance = (path_distance_t){
+        .x = rv.distance_x,
+        .y = rv.distance_y,
+        .z = rv.distance_z,
+    };
+    return true;
+}
 
-    uint64_t dx = path_abs_i64(rv.distance_x);
-    uint64_t dy = path_abs_i64(rv.distance_y);
+static uint64_t path_heuristic_value(const server_path_adapter_t *adapter,
+                                     const path_state_t *state) {
+    const path_distance_t *distance = &state->distance;
+    uint64_t dx = path_abs_i64(distance->x);
+    uint64_t dy = path_abs_i64(distance->y);
     uint64_t straight = dx > dy ? dx - dy : dy - dx;
     uint64_t diagonal = MIN(dx, dy);
-    uint64_t cross = path_saturating_cross(rv.distance_x,
-                                           adapter->start_distance_y,
-                                           adapter->start_distance_x,
-                                           rv.distance_y);
+    uint64_t cross = path_saturating_cross(distance->x,
+                                           adapter->start_distance.y,
+                                           adapter->start_distance.x,
+                                           distance->y);
     uint64_t result = path_saturating_multiply(straight, PATH_COST);
     result = path_saturating_add(result, path_saturating_multiply(diagonal, PATH_COST_DIAG));
     result = path_saturating_add(result, cross);
     result =
         path_saturating_add(result,
-                            path_saturating_multiply(path_abs_i64(rv.distance_z), PATH_COST_LEVEL));
+                            path_saturating_multiply(path_abs_i64(distance->z), PATH_COST_LEVEL));
     return result;
 }
 
@@ -954,8 +994,7 @@ static bool path_core_goal(void *context, atrinik_pf_state_id id) {
         return false;
     }
 
-    bool reached = path_heuristic_value(adapter, state->key.map, state->key.x, state->key.y) <=
-                   PATH_COST + PATH_COST / 5U;
+    bool reached = path_heuristic_value(adapter, state) <= PATH_COST + PATH_COST / 5U;
     if (!reached && adapter->op->more != NULL) {
         for (object *part = adapter->op; part != NULL; part = part->more) {
             int x = state->key.x + part->arch->clone.x;
@@ -999,7 +1038,7 @@ static uint64_t path_core_heuristic(void *context, atrinik_pf_state_id id) {
         return UINT64_MAX;
     }
 
-    uint64_t heuristic = path_heuristic_value(adapter, state->key.map, state->key.x, state->key.y);
+    uint64_t heuristic = path_heuristic_value(adapter, state);
     if (heuristic == UINT64_MAX || path_greed == 1.0) {
         return heuristic;
     }
@@ -1010,9 +1049,7 @@ static uint64_t path_core_heuristic(void *context, atrinik_pf_state_id id) {
 static uint64_t path_core_partial_rank(void *context, atrinik_pf_state_id id) {
     server_path_adapter_t *adapter = context;
     path_state_t *state = path_state_by_id(adapter, id);
-    return state == NULL
-               ? UINT64_MAX
-               : path_heuristic_value(adapter, state->key.map, state->key.x, state->key.y);
+    return state == NULL ? UINT64_MAX : path_heuristic_value(adapter, state);
 }
 
 static bool path_core_neighbors(void *context,
@@ -1029,19 +1066,11 @@ static bool path_core_neighbors(void *context,
     mapstruct *origin_map = state->key.map;
     int origin_x = state->key.x;
     int origin_y = state->key.y;
+    path_distance_t origin_distance = state->distance;
     bool used_exit = false;
 
     if ((GET_MAP_FLAGS(origin_map, origin_x, origin_y) & P_IS_EXIT) != 0 &&
         (adapter->op->behavior & BEHAVIOR_EXITS) != 0) {
-        rv_vector current_distance;
-        bool have_current_distance = get_rangevector_from_mapcoords(origin_map,
-                                                                    origin_x,
-                                                                    origin_y,
-                                                                    adapter->goal_map,
-                                                                    adapter->goal_x,
-                                                                    adapter->goal_y,
-                                                                    &current_distance,
-                                                                    RV_RECURSIVE_SEARCH);
         for (object *candidate = GET_MAP_OB(origin_map, origin_x, origin_y); candidate != NULL;
              candidate = candidate->above) {
             if (candidate->type != EXIT) {
@@ -1050,31 +1079,32 @@ static bool path_core_neighbors(void *context,
             int destination_x;
             int destination_y;
             mapstruct *destination =
-                exit_get_destination(candidate, &destination_x, &destination_y, true);
-            rv_vector destination_distance;
-            if (destination == NULL || !have_current_distance ||
-                !get_rangevector_from_mapcoords(destination,
-                                                destination_x,
-                                                destination_y,
-                                                adapter->goal_map,
-                                                adapter->goal_x,
-                                                adapter->goal_y,
-                                                &destination_distance,
-                                                RV_RECURSIVE_SEARCH) ||
-                path_abs_i64(destination_distance.distance_z) >
-                    path_abs_i64(current_distance.distance_z)) {
+                path_exit_destination(adapter, candidate, &destination_x, &destination_y);
+            path_distance_t destination_distance;
+            if (destination == NULL ||
+                !path_distance_measure(adapter,
+                                       destination,
+                                       destination_x,
+                                       destination_y,
+                                       &destination_distance) ||
+                path_abs_i64(destination_distance.z) > path_abs_i64(origin_distance.z)) {
                 continue;
             }
 
+            bool created;
             path_state_t *landing =
-                path_state_get(adapter, destination, destination_x, destination_y, true, NULL);
+                path_state_get(adapter, destination, destination_x, destination_y, true, &created);
             if (landing == NULL) {
                 return false;
+            }
+            if (created) {
+                landing->distance = destination_distance;
             }
             landing->exit_landing = true;
             origin_map = destination;
             origin_x = destination_x;
             origin_y = destination_y;
+            origin_distance = destination_distance;
             used_exit = true;
             break;
         }
@@ -1092,6 +1122,19 @@ static bool path_core_neighbors(void *context,
         path_state_t *neighbor = path_state_get(adapter, map, x, y, true, &created);
         if (neighbor == NULL) {
             return false;
+        }
+        if (created) {
+            /* Carry the distance along with the step. Crossing onto another
+             * map measures it again where resident maps allow, which corrects
+             * for a goal that was first related through an exit. */
+            if (map == origin_map ||
+                !path_distance_measure(adapter, map, x, y, &neighbor->distance)) {
+                neighbor->distance = (path_distance_t){
+                    .x = origin_distance.x - freearr_x[direction],
+                    .y = origin_distance.y - freearr_y[direction],
+                    .z = origin_distance.z,
+                };
+            }
         }
         if (neighbor->exit_landing) {
             continue;
@@ -1244,8 +1287,12 @@ path_result_t path_search(object *op,
         .goal_map = map2,
         .goal_x = x2,
         .goal_y = y2,
-        .start_distance_x = start_distance.distance_x,
-        .start_distance_y = start_distance.distance_y,
+        .start_distance =
+            {
+                .x = start_distance.distance_x,
+                .y = start_distance.distance_y,
+                .z = start_distance.distance_z,
+            },
         .visualizer = visualizer,
         .map_loads_remaining = options->max_map_loads == 0U ? SIZE_MAX : options->max_map_loads,
     };
@@ -1257,6 +1304,7 @@ path_result_t path_search(object *op,
         path_states_free(&server_adapter);
         return result;
     }
+    start->distance = server_adapter.start_distance;
 
     atrinik_pf_adapter adapter = {
         .context = &server_adapter,
