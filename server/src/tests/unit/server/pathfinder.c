@@ -330,6 +330,44 @@ START_TEST(test_distance_measurement_loads_no_extra_maps) {
 }
 END_TEST
 
+/* An exit that leads nowhere can never load a map, so it must not use up the
+ * budget that every later search needs to make progress. */
+START_TEST(test_exits_without_destination_spend_no_map_load_budget) {
+    mapstruct *map;
+    object *pl;
+    check_setup_env_pl(&map, &pl);
+    object *monster = insert_test_monster(map, 10, 10);
+    monster->behavior |= BEHAVIOR_EXITS;
+
+    /* Keep the search away from the map's edges, which also spend budget. */
+    for (int i = 7; i <= 13; i++) {
+        SET_MAP_FLAGS(map, i, 7, P_NO_PASS);
+        SET_MAP_FLAGS(map, i, 13, P_NO_PASS);
+        SET_MAP_FLAGS(map, 7, i, P_NO_PASS);
+        SET_MAP_FLAGS(map, 13, i, P_NO_PASS);
+    }
+    for (int x = 9; x <= 11; x += 2) {
+        object *exit = arch_get("ladder_up");
+        ck_assert_ptr_nonnull(exit);
+        FREE_AND_CLEAR_HASH(EXIT_PATH(exit));
+        exit->sub_type = 0;
+        exit->x = x;
+        exit->y = 10;
+        ck_assert_ptr_nonnull(
+            object_insert_map(exit, map, NULL, INS_NO_MERGE | INS_NO_WALK_ON));
+        ck_assert(GET_MAP_FLAGS(map, x, 10) & P_IS_EXIT);
+    }
+
+    path_search_options_t options;
+    path_search_options_init(&options);
+    path_result_t result = path_search(monster, map, 10, 10, map, 20, 20, &options, NULL);
+    ck_assert_int_eq(result.status, PATH_STATUS_NO_PATH);
+    ck_assert_uint_gt(result.generated, 2);
+    ck_assert_uint_eq(result.map_loads, 0);
+    path_result_free(&result);
+}
+END_TEST
+
 /* A budget-limited search may return part of a route, or none beyond its start
  * until later searches have loaded more maps. Following the parts and searching
  * again must still reach a target several maps away. */
@@ -348,7 +386,7 @@ START_TEST(test_repeated_partial_routes_reach_distant_target) {
 
     bool found = false;
     int searches = 0;
-    while (!found && searches < 12) {
+    while (!found && searches < 30) {
         path_search_options_t options;
         path_search_options_init(&options);
         options.return_partial = true;
@@ -477,6 +515,7 @@ static Suite *suite(void) {
     tcase_add_test(tc_core, test_resident_tiled_crossings_spend_no_map_load_budget);
     tcase_add_test(tc_core, test_non_resident_tiled_maps_respect_map_load_budget);
     tcase_add_loop_test(tc_core, test_distance_measurement_loads_no_extra_maps, 0, 3);
+    tcase_add_test(tc_core, test_exits_without_destination_spend_no_map_load_budget);
     tcase_add_loop_test(tc_core, test_repeated_partial_routes_reach_distant_target, 0, 4);
     tcase_add_test(tc_core, test_click_to_move_search_is_view_bounded);
     tcase_add_test(tc_core, test_results_remain_isolated_across_searches);

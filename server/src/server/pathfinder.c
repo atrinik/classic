@@ -847,6 +847,9 @@ static uint64_t path_saturating_cross(int64_t a, int64_t b, int64_t c, int64_t d
 /** Resolve an exit's destination, loading it only within the load budget. */
 static mapstruct *
 path_exit_destination(server_path_adapter_t *adapter, object *exit, int *x, int *y) {
+    if (!exit_has_usable_destination(exit)) {
+        return NULL;
+    }
     mapstruct *map = exit_get_destination(exit, x, y, false);
     if (map != NULL && map->in_memory == MAP_IN_MEMORY) {
         return map;
