@@ -1466,7 +1466,8 @@ try {
             try {
                 $launcherServer.Refresh()
                 $launcherClient.Refresh()
-                # No endpoint is an error, not an empty list, until the server listens.
+                # An empty result is an error, not an empty list. Keep polling:
+                # readiness below still requires the endpoint.
                 $launcherEndpoints = @(Get-NetUDPEndpoint -LocalPort 1731 -ErrorAction SilentlyContinue |
                     Where-Object { $_.OwningProcess -eq $launcherServer.Id })
                 $serverLogText = ""
