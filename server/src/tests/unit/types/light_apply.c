@@ -571,7 +571,7 @@ START_TEST(test_empty_lamp_cannot_be_lit_until_refilled) {
     check_setup_env_pl(&map, &pl);
 
     object *lamp = arch_get("lamp");
-    lamp->speed = 0.15;
+    ck_assert_double_gt(lamp->speed, 0.0);
     lamp->stats.food = 1;
     lamp = object_insert_into(lamp, pl, 0);
     player_apply(pl, lamp, 0, 0);
