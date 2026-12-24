@@ -1466,7 +1466,8 @@ try {
             try {
                 $launcherServer.Refresh()
                 $launcherClient.Refresh()
-                $launcherEndpoints = @(Get-NetUDPEndpoint -LocalPort 1731 |
+                # No endpoint is an error, not an empty list, until the server listens.
+                $launcherEndpoints = @(Get-NetUDPEndpoint -LocalPort 1731 -ErrorAction SilentlyContinue |
                     Where-Object { $_.OwningProcess -eq $launcherServer.Id })
                 $serverLogText = ""
                 $clientLogText = ""
