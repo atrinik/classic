@@ -489,12 +489,20 @@ if (BUILD_TESTING AND NOT MINGW)
             ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/tools/run_isolated_test.py
             --seed ${ATRINIK_SERVER_TEST_RUNTIME_SEED}
-            --runtimes ${ATRINIK_SERVER_TEST_RUNTIMES}
-            --timeout 270)
+            --runtimes ${ATRINIK_SERVER_TEST_RUNTIMES})
 
         foreach (suite IN LISTS ATRINIK_SERVER_UNIT_SUITES)
+            set(suite_runner_timeout 270)
+            set(suite_timeout 300)
+            if (suite STREQUAL "server.request")
+                # The celestial closure solves take most of the usual limit
+                # under coverage, and longer than it on a slow CI machine.
+                set(suite_runner_timeout 570)
+                set(suite_timeout 600)
+            endif ()
             add_test(NAME server-unit-${suite}
                 COMMAND ${ATRINIK_SERVER_TEST_RUNNER}
+                    --timeout ${suite_runner_timeout}
                     --name server-unit-${suite}
                     --
                     $<TARGET_FILE:atrinik-server-tests>
@@ -504,7 +512,7 @@ if (BUILD_TESTING AND NOT MINGW)
             set_tests_properties(server-unit-${suite} PROPERTIES
                 ENVIRONMENT "ATRINIK_TEST_SUITE=${suite}"
                 LABELS "server;unit"
-                TIMEOUT 300
+                TIMEOUT ${suite_timeout}
                 WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
             if (suite STREQUAL "server.transport_benchmark")
                 set_tests_properties(server-unit-${suite} PROPERTIES
