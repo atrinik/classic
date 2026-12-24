@@ -495,8 +495,8 @@ if (BUILD_TESTING AND NOT MINGW)
             set(suite_runner_timeout 270)
             set(suite_timeout 300)
             if (suite STREQUAL "server.request")
-                # The celestial closure solves take most of the usual limit
-                # under coverage, and longer than it on a slow CI machine.
+                # The celestial closure solves are slow in coverage and sanitizer
+                # builds, and can exceed the usual limit on a slow CI machine.
                 set(suite_runner_timeout 570)
                 set(suite_timeout 600)
             endif ()

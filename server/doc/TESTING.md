@@ -25,11 +25,11 @@ disabled.
 
 Every runner has a 270-second internal timeout inside CTest's 300-second outer
 timeout. `server-unit-server.request` has 570 seconds inside 600, because its
-celestial closure solves are slow under coverage. Pass, failure, interruption,
-and internal timeout wait for or terminate the complete process group,
-escalating to `SIGKILL` after five seconds when needed. Re-running a test
-reconstructs its private runtime from the unchanged seed; other tests and their
-retained artifacts are not touched.
+celestial closure solves are slow in coverage and sanitizer builds. Pass,
+failure, interruption, and internal timeout wait for or terminate the complete
+process group, escalating to `SIGKILL` after five seconds when needed.
+Re-running a test reconstructs its private runtime from the unchanged seed;
+other tests and their retained artifacts are not touched.
 
 LLVM 23.1.3 coverage instruments production code with
 `-fprofile-instr-generate -fcoverage-mapping -fprofile-update=atomic`. Atomic
