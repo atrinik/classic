@@ -48,6 +48,9 @@
 #include <metrics.h>
 #include <player.h>
 
+/** The least percentage of its speed that a worsening disease leaves a victim. */
+#define DISEASE_SPEED_MIN 10
+
 /**
  * Check if victim is susceptible to disease.
  *
@@ -156,6 +159,23 @@ static void disease_check_infection(object *op) {
 }
 
 /**
+ * Scale an effect of a worsening disease. It stops at the limit instead of
+ * overflowing, which would turn a penalty into a bonus.
+ *
+ * @param value
+ * The effect so far.
+ * @param scale
+ * How much worse it gets.
+ * @param limit
+ * The most it can be, in either direction.
+ * @return
+ * The new effect.
+ */
+static int disease_scale(int value, double scale, int limit) {
+    return (int)MAX(-(double)limit, MIN((double)limit, value * scale));
+}
+
+/**
  * This function monitors the symptoms caused by the disease (if any),
  * causes symptoms, and modifies existing symptoms in the case of
  * existing diseases.
@@ -250,18 +270,22 @@ static void disease_do_symptoms(object *op) {
         symptom->value += op->stats.ac;
         double scale = 1.0 + symptom->value / 100.0;
 
-        symptom->stats.Str *= scale;
-        symptom->stats.Dex *= scale;
-        symptom->stats.Con *= scale;
-        symptom->stats.Int *= scale;
-        symptom->stats.Pow *= scale;
-        symptom->stats.dam *= scale;
-        symptom->stats.sp *= scale;
-        symptom->stats.food = scale * op->last_eat;
-        symptom->stats.maxsp *= scale;
-        symptom->last_sp *= scale;
+        symptom->stats.Str = disease_scale(symptom->stats.Str, scale, INT8_MAX);
+        symptom->stats.Dex = disease_scale(symptom->stats.Dex, scale, INT8_MAX);
+        symptom->stats.Con = disease_scale(symptom->stats.Con, scale, INT8_MAX);
+        symptom->stats.Int = disease_scale(symptom->stats.Int, scale, INT8_MAX);
+        symptom->stats.Pow = disease_scale(symptom->stats.Pow, scale, INT8_MAX);
+        symptom->stats.dam = disease_scale(symptom->stats.dam, scale, INT16_MAX);
+        symptom->stats.sp = disease_scale(symptom->stats.sp, scale, INT16_MAX);
+        symptom->stats.food = disease_scale(op->last_eat, scale, INT16_MAX);
+        symptom->stats.maxsp = disease_scale(symptom->stats.maxsp, scale, INT16_MAX);
+        /* This is the percentage of speed that is left, so it shrinks as the
+         * disease gets worse, but never so far that the victim cannot move. */
+        if (scale > 1.0 && symptom->last_sp > DISEASE_SPEED_MIN) {
+            symptom->last_sp = MAX(DISEASE_SPEED_MIN, symptom->last_sp / scale);
+        }
         symptom->stats.exp = 0;
-        symptom->stats.hp *= scale;
+        symptom->stats.hp = disease_scale(symptom->stats.hp, scale, INT32_MAX);
         FREE_AND_COPY_HASH(symptom->msg, op->msg);
         symptom->other_arch = op->other_arch;
     }
@@ -465,6 +489,29 @@ void disease_physically_infect(object *op, object *hitter) {
 }
 
 /**
+ * Give a player who cast the cure experience for a disease.
+ *
+ * Potions and scrolls, monsters and priests earn nothing.
+ *
+ * @param caster
+ * What cured the disease; can be NULL.
+ * @param disease
+ * The disease.
+ */
+static void disease_cure_reward(object *caster, object *disease) {
+    if (caster == NULL || caster->type != PLAYER) {
+        return;
+    }
+
+    object *skill = CONTR(caster)->skill_ptr[SK_WIZARDRY_SPELLS];
+    if (skill == NULL) {
+        return;
+    }
+
+    add_exp(caster, calc_skill_exp(caster, disease, skill->level), SK_WIZARDRY_SPELLS, 0);
+}
+
+/**
  * Do the cure disease stuff, from the spell "cure disease".
  *
  * @param op
@@ -521,6 +568,7 @@ bool disease_cure(object *op, object *caster) {
                              tmp->name);
         }
 
+        disease_cure_reward(caster, tmp);
         disease_remove_symptoms(tmp);
         object_remove(tmp, 0);
         object_destroy(tmp);

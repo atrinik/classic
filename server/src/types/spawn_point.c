@@ -53,7 +53,13 @@ static object *spawn_point_generate(object *op, object *monster) {
     HARD_ASSERT(op != NULL);
     HARD_ASSERT(monster != NULL);
 
-    int i = map_free_spot_first(op->map, op->x, op->y, monster->arch, monster);
+    /* How far from the spawn point the monster may appear. */
+    int i = map_free_spot_first_of(op->map,
+                                   op->x,
+                                   op->y,
+                                   op->last_heal,
+                                   monster->arch,
+                                   monster);
     if (i == -1) {
         return NULL;
     }

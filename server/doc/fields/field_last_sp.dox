@@ -43,8 +43,9 @@
 		<td>
 @ref page_type_158
 		</td><td>			If set, the disease imposes a &lt;slowdown&gt; penalty while
-			being infected. The player's speed is reduced by
-			&lt;slowdown&gt; % of normal value.</td>
+			being infected. The player's speed is reduced to
+			&lt;slowdown&gt; % of normal value, and further as the
+			disease gets worse.</td>
 	</tr>
 	<tr>
 		<td>

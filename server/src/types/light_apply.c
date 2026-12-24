@@ -101,6 +101,16 @@ static int apply_func(object *op, object *applier, int aflags) {
             return OBJECT_METHOD_OK;
         }
     } else if (op->last_sp != 0) {
+        if (op->last_eat != 0 && op->stats.food <= 0) {
+            draw_info_format(COLOR_WHITE, applier, "The %s is empty and needs a refill.", name);
+            free(name);
+            /* One that burned out in the player's hand can still be put away. */
+            if (QUERY_FLAG(op, FLAG_APPLIED) && op->env != NULL && op->env->type == PLAYER) {
+                return object_apply_item(op, applier, aflags);
+            }
+            return OBJECT_METHOD_OK;
+        }
+
         op = object_stack_get_reinsert(op, 1);
 
         draw_info_format(COLOR_WHITE, applier, "You light the %s.", name);

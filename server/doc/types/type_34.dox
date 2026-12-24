@@ -544,8 +544,7 @@ Type defined by:
 	<tr>
 		<td>spellpoint penalty</td>
 		<td>@ref obj::last_heal</td>
-		<td>		This poses a penalty to spell regeneration speed, for wearing the
-		helmet. The higher the spellpoint penalty, the worse.
+		<td>		No longer used: armour does not slow down mana regeneration.
 		</td>
 	</tr>
 	<tr>

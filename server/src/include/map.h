@@ -1138,5 +1138,11 @@ object *map_find_arch(mapstruct *m, int x, int y, archetype_t *at);
 object *map_find_type(mapstruct *m, int x, int y, uint8_t type);
 int map_free_spot(mapstruct *m, int x, int y, int start, int stop, archetype_t *at, object *op);
 int map_free_spot_first(mapstruct *m, int x, int y, archetype_t *at, object *op);
+int map_free_spot_first_of(mapstruct *m,
+                           int x,
+                           int y,
+                           int squares,
+                           archetype_t *at,
+                           object *op);
 
 #endif

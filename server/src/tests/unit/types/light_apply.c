@@ -565,6 +565,55 @@ START_TEST(test_applied_magic_light_raises_player_light) {
 }
 END_TEST
 
+START_TEST(test_empty_lamp_cannot_be_lit_until_refilled) {
+    mapstruct *map;
+    object *pl;
+    check_setup_env_pl(&map, &pl);
+
+    object *lamp = arch_get("lamp");
+    lamp->speed = 0.15;
+    lamp->stats.food = 1;
+    lamp = object_insert_into(lamp, pl, 0);
+    player_apply(pl, lamp, 0, 0);
+    ck_assert_int_ne(lamp->glow_radius, 0);
+    ck_assert(QUERY_FLAG(lamp, FLAG_CHANGING));
+
+    common_object_process_pre(lamp);
+    ck_assert_int_ne(lamp->glow_radius, 0);
+    common_object_process_pre(lamp);
+    ck_assert_int_eq(lamp->glow_radius, 0);
+    ck_assert_int_eq(lamp->stats.food, 0);
+    ck_assert(!QUERY_FLAG(lamp, FLAG_CHANGING));
+    ck_assert(QUERY_FLAG(lamp, FLAG_APPLIED));
+
+    /* It burned out in the hand. Applying it puts it away, and never lights it. */
+    for (int i = 0; i < 2; i++) {
+        player_apply(pl, lamp, 0, 0);
+        ck_assert(!QUERY_FLAG(lamp, FLAG_APPLIED));
+        ck_assert_int_eq(lamp->glow_radius, 0);
+        ck_assert_int_eq(lamp->stats.food, 0);
+    }
+
+    object *oil = object_insert_into(arch_get("oil_lamp"), pl, 0);
+    CONTR(pl)->mark = lamp;
+    CONTR(pl)->mark_count = lamp->count;
+    player_apply(pl, oil, 0, 0);
+    ck_assert_int_eq(lamp->stats.food, 800);
+    player_apply(pl, lamp, 0, 0);
+    ck_assert_int_ne(lamp->glow_radius, 0);
+
+    /* Another light takes the place of one that burned out. */
+    ck_assert(QUERY_FLAG(lamp, FLAG_APPLIED));
+    lamp->stats.food = 0;
+    common_object_process_pre(lamp);
+    ck_assert_int_eq(lamp->glow_radius, 0);
+    object *torch = object_insert_into(arch_get("torch"), pl, 0);
+    player_apply(pl, torch, 0, 0);
+    ck_assert(QUERY_FLAG(torch, FLAG_APPLIED));
+    ck_assert(!QUERY_FLAG(lamp, FLAG_APPLIED));
+}
+END_TEST
+
 static Suite *suite(void) {
     Suite *s = suite_create("light_apply");
     TCase *tc_core = tcase_create("Core");
@@ -590,6 +639,7 @@ static Suite *suite(void) {
     tcase_add_test(tc_core, test_light_magic_changes_lit_strength);
     tcase_add_test(tc_core, test_light_magic_keeps_strength_bounds);
     tcase_add_test(tc_core, test_applied_magic_light_raises_player_light);
+    tcase_add_test(tc_core, test_empty_lamp_cannot_be_lit_until_refilled);
 
     return s;
 }

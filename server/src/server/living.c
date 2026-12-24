@@ -900,9 +900,11 @@ void living_update_player(object *op) {
             }
 
             if (tmp->type == DISEASE || tmp->type == SYMPTOM) {
-                speed_reduce_from_disease = tmp->last_sp / 100.0;
-                if (DBL_EQUAL(speed_reduce_from_disease, 0.0)) {
-                    speed_reduce_from_disease = 1.0;
+                /* The worst slowdown counts; a disease without one must not
+                 * hide that of another. */
+                if (tmp->last_sp != 0) {
+                    speed_reduce_from_disease =
+                        MIN(speed_reduce_from_disease, tmp->last_sp / 100.0);
                 }
             } else if (tmp->stats.exp != 0) {
                 if (tmp->stats.exp > 0) {

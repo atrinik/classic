@@ -3524,10 +3524,40 @@ int map_free_spot(mapstruct *m, int x, int y, int start, int stop, archetype_t *
  * usable spot.
  */
 int map_free_spot_first(mapstruct *m, int x, int y, archetype_t *at, object *op) {
+    return map_free_spot_first_of(m, x, y, SIZEOFFREE3 + 1, at, op);
+}
+
+/**
+ * Works like map_free_spot_first(), but looks at no more than a number of
+ * squares, nearest first: 1 is only the square itself, 9 also those around it.
+ *
+ * @param m
+ * Map to search on.
+ * @param x
+ * X coordinate.
+ * @param y
+ * Y coordinate.
+ * @param squares
+ * How many squares to look at; at most #SIZEOFFREE3 + 1.
+ * @param at
+ * Archetype to use for blocking checks.
+ * @param op
+ * Object to use for blocking checks; can be NULL.
+ * @return
+ * An index usable in the #freearr_x/#freearr_y arrays, -1 if there is no
+ * usable spot.
+ */
+int map_free_spot_first_of(mapstruct *m,
+                           int x,
+                           int y,
+                           int squares,
+                           archetype_t *at,
+                           object *op) {
     HARD_ASSERT(m != NULL);
     HARD_ASSERT(at != NULL);
 
-    for (int i = 0; i <= SIZEOFFREE3; i++) {
+    squares = MIN(squares, SIZEOFFREE3 + 1);
+    for (int i = 0; i < squares; i++) {
         if (!arch_blocked(at, op, m, x + freearr_x[i], y + freearr_y[i])) {
             return i;
         }
