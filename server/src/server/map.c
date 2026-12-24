@@ -676,7 +676,7 @@ static bool blocked_self(object *op, mapstruct *m, int x, int y) {
  * Check if specified object cannot move onto x, y on the given map and
  * terrain.
  * @param op
- * Object.
+ * Object. If NULL, only the terrain, walls and closed doors are checked.
  * @param m
  * The map.
  * @param x
@@ -712,8 +712,9 @@ int blocked(object *op, mapstruct *m, int x, int y, int terrain) {
     if (flags & (P_NO_PASS | P_DOOR_CLOSED) &&
         (!(flags & P_PASS_THRU) || op == NULL || !QUERY_FLAG(op, FLAG_CAN_PASS_THRU))) {
         /* If the tile is either no_pass or a closed door that we cannot open,
-         * then we cannot enter the tile. */
-        if (flags & P_NO_PASS || (flags & P_DOOR_CLOSED && !door_try_open(op, m, x, y, true))) {
+         * then we cannot enter the tile. Without an object, there is nobody to
+         * open the door. */
+        if (flags & P_NO_PASS || op == NULL || !door_try_open(op, m, x, y, true)) {
             return flags;
         }
     }
