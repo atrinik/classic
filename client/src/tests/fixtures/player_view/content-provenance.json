@@ -17,19 +17,19 @@
     "selected": {
       "repository": "atrinik/content",
       "branch": "main",
-      "tag": "v1.46.0",
-      "commit": "134b481c8757bf18a8adf19230b9e904c0cb7b48",
-      "release_version": "1.46.0",
+      "tag": "v1.55.0",
+      "commit": "12ed702f0fb3c32f4fb4b8adbe22cc2e22885f98",
+      "release_version": "1.55.0",
       "artifact": {
         "content_format": "classic-ads-v1",
         "format": "atrinik-classic-runtime-content-v1",
-        "url": "https://github.com/atrinik/content/releases/download/v1.46.0/atrinik-content-1.46.0-classic-runtime.tar.gz",
-        "sha256": "ee6ce3696ce1d8bb5a61b563939e3d21fce1a14c14adfeb8a8839a8f0374aaa9",
+        "url": "https://github.com/atrinik/content/releases/download/v1.55.0/atrinik-content-1.55.0-classic-runtime.tar.gz",
+        "sha256": "8d9cf2a867d8a317d6bf9998754e64be84a9c6c830c8497e2f6ed40cb99eb51c",
         "manifest": {
           "path": "manifest.json",
-          "sha256": "b87a5fc75c2e0a670ea511b94faabe6bf9ca9e48e4926e664f668a32e57409cc",
+          "sha256": "e64d3ef57ff43e7711bc1acdf6c4746435f0c11660f64a2914dd98196efdc045",
           "size": 750576,
-          "files_sha256": "c5866075504bbd6902a611a9e2f1ce215f5e4eb610ab9c9cf7b75d14ae8dd7d9"
+          "files_sha256": "0ec70134ee97ba56865c8ac3c6c67002c8e4916da874c09d6c98c815b4760c5a"
         },
         "archetypes": {
           "path": "lib/archetypes",
@@ -39,10 +39,10 @@
       },
       "runtime_manifests": [
         {
-          "release_version": "1.46.0",
-          "sha256": "b87a5fc75c2e0a670ea511b94faabe6bf9ca9e48e4926e664f668a32e57409cc",
+          "release_version": "1.55.0",
+          "sha256": "e64d3ef57ff43e7711bc1acdf6c4746435f0c11660f64a2914dd98196efdc045",
           "size": 750576,
-          "files_sha256": "c5866075504bbd6902a611a9e2f1ce215f5e4eb610ab9c9cf7b75d14ae8dd7d9"
+          "files_sha256": "0ec70134ee97ba56865c8ac3c6c67002c8e4916da874c09d6c98c815b4760c5a"
         }
       ]
     },
