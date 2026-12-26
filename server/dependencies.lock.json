@@ -4,10 +4,10 @@
     {
       "name": "content",
       "repository": "atrinik/content",
-      "tag": "v1.56.0",
-      "commit": "4d319d3c199fcc45586b5a98bbf8c6d41e75a4a9",
-      "url": "https://github.com/atrinik/content/releases/download/v1.56.0/atrinik-content-1.56.0-classic-runtime.tar.gz",
-      "sha256": "a382880ffcb6608edcfdcd41c655fcaee8031505587b41299406fc9f184cb20a",
+      "tag": "v1.67.0",
+      "commit": "c2c83025dccba57c47dbbd4add7ab216b4b1b5d3",
+      "url": "https://github.com/atrinik/content/releases/download/v1.67.0/atrinik-content-1.67.0-classic-runtime.tar.gz",
+      "sha256": "30309a46f2091e17abb6b98f3e1333a613d9c88a7cf0ae47bb8896f46b934f29",
       "destination": "runtime/content",
       "strip_components": 1
     },
