@@ -339,14 +339,15 @@ static bool attack_check_abort(object *op, object *hitter, bool attack_map) {
  * @param player_obj
  * Player whose target is being checked.
  * @return
- * True when the player is already fighting a valid hostile target in the map
- * neighborhood and that target is aggroed toward the player.
+ * True when the player's target is a valid hostile actor in the map neighborhood
+ * and that target is aggroed toward the player. The caller has already checked
+ * that the player has combat mode enabled.
  */
 static bool attack_player_target_is_active(object *player_obj) {
     player *pl = CONTR(player_obj);
     object *target = pl->target_object;
 
-    if (!pl->combat || target == NULL || target == player_obj ||
+    if (target == NULL || target == player_obj ||
         !object_reference_is_current(target, pl->target_object_count) || !IS_LIVE(target) ||
         target->stats.hp <= 0 || QUERY_FLAG(target, FLAG_SYS_OBJECT) ||
         !target_player_authorized(pl, target, NULL) || is_friend_of(player_obj, target) ||
@@ -363,7 +364,8 @@ static bool attack_player_target_is_active(object *player_obj) {
  *
  * The caller has already applied the ordinary attack acceptance checks. This
  * helper only accepts a live, visible actor that can be represented by the
- * player's normal target state; it does not create a separate combat mode.
+ * player's normal target state. Combat mode belongs to the player: being hit
+ * never enables it, and while it is disabled the target is left alone too.
  *
  * @param player_obj
  * Player that was attacked.
@@ -380,6 +382,10 @@ static void attack_player_retarget(object *player_obj, object *attacker, int dam
     }
 
     player *pl = CONTR(player_obj);
+    if (!pl->combat) {
+        return;
+    }
+
     socket_struct *socket = pl->cs;
     tag_t player_count = player_obj->count;
     attacker = HEAD(attacker);
@@ -405,7 +411,6 @@ static void attack_player_retarget(object *player_obj, object *attacker, int dam
 
     pl->target_object = attacker;
     pl->target_object_count = attacker->count;
-    pl->combat = 1;
     send_target_command(pl);
 }
 
