@@ -145,8 +145,8 @@ else ()
 endif ()
 
 # ObjectMethodsSuite also owns its setup and hits the player directly. A hit
-# selects its attacker only while combat is enabled, so clear the combat state
-# that earlier field tests may have left enabled.
+# selects its attacker only while combat is enabled, so start with combat
+# disabled whatever ran before.
 set(old_object_methods_setup
     "class ObjectMethodsSuite(unittest.TestCase):\n    maxDiff = None\n\n    def setUp(self):\n        simulate_server(count=1, wait=False)\n        self.obj = Atrinik.CreateObject(\"sword\")\n")
 set(new_object_methods_setup
