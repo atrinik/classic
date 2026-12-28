@@ -144,8 +144,9 @@ else ()
     file(WRITE "${tests_init}" "${tests_init_content}")
 endif ()
 
-# ObjectMethodsSuite also owns its setup and is the source of the direct-hit
-# fixture that first exercises automatic retaliation.
+# ObjectMethodsSuite also owns its setup and hits the player directly. A hit
+# selects its attacker only while combat is enabled, so clear the combat state
+# that earlier field tests may have left enabled.
 set(old_object_methods_setup
     "class ObjectMethodsSuite(unittest.TestCase):\n    maxDiff = None\n\n    def setUp(self):\n        simulate_server(count=1, wait=False)\n        self.obj = Atrinik.CreateObject(\"sword\")\n")
 set(new_object_methods_setup

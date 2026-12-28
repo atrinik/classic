@@ -204,6 +204,33 @@ START_TEST(test_attack_retarget_aborts_when_visibility_logs_out_victim) {
 }
 END_TEST
 
+START_TEST(test_attack_with_combat_disabled_skips_visibility_callbacks) {
+    mapstruct *map;
+    object *pl;
+    fixture(&map, &pl);
+    object *attacker = place(map, 13, 12);
+    object *retained = place(map, 12, 13);
+    attacker->stats.hp = attacker->stats.maxhp = 100;
+    retained->stats.hp = retained->stats.maxhp = 100;
+    draw_client_map(pl);
+    player *controller = CONTR(pl);
+    socket_struct *socket = controller->cs;
+    tag_t count = pl->count;
+    controller->combat = 0;
+    controller->target_object = retained;
+    controller->target_object_count = retained->count;
+    ask_show(_i == 0 ? retained : attacker, "kick_observer");
+
+    /* Without combat mode there is nothing to retarget, so the hit must not ask
+     * either actor whether the player can see it. */
+    ck_assert_int_gt(attack_hit(pl, attacker, 1), 0);
+    ck_assert(player_connection_is_current(pl, count, controller, socket));
+    ck_assert_ptr_eq(controller->target_object, retained);
+    ck_assert_uint_eq(controller->target_object_count, retained->count);
+    ck_assert_uint_eq(controller->combat, 0);
+}
+END_TEST
+
 START_TEST(test_projectile_helpers_abort_after_callback_logout) {
     mapstruct *map;
     object *pl;
@@ -1111,6 +1138,7 @@ static Suite *suite(void) {
     tcase_add_loop_test(tc, test_monster_process_rejects_recycled_observer_or_target, 0, 2);
     tcase_add_loop_test(tc, test_monster_cast_rechecks_borrowed_spell_and_enemy, 0, 2);
     tcase_add_loop_test(tc, test_attack_retarget_aborts_when_visibility_logs_out_victim, 0, 2);
+    tcase_add_loop_test(tc, test_attack_with_combat_disabled_skips_visibility_callbacks, 0, 2);
     tcase_add_loop_test(tc, test_projectile_helpers_abort_after_callback_logout, 0, 5);
     tcase_add_test(tc, test_projectile_rejects_destroyed_independent_caster);
     tcase_add_loop_test(tc, test_projectile_rejects_relocated_origin, 0, 2);
