@@ -404,7 +404,7 @@ START_TEST(test_retaliation_requires_current_actor_publication) {
     CONTR(pl)->cs->state = ST_PLAYING;
     CONTR(pl)->target_object = NULL;
     CONTR(pl)->target_object_count = 0;
-    CONTR(pl)->combat = 0;
+    CONTR(pl)->combat = 1;
     object *attacker = arch_get("kobold");
     attacker->x = pl->x + 1;
     attacker->y = pl->y;
@@ -417,7 +417,7 @@ START_TEST(test_retaliation_requires_current_actor_publication) {
     socket_buffer_clear(CONTR(pl)->cs);
     ck_assert_int_gt(attack_hit(pl, attacker, 1), 0);
     ck_assert_ptr_null(CONTR(pl)->target_object);
-    ck_assert_uint_eq(CONTR(pl)->combat, 0);
+    ck_assert_uint_eq(CONTR(pl)->combat, 1);
     ck_assert_ptr_null(attack_test_target_packet(pl));
 
     draw_client_map(pl);
@@ -430,7 +430,72 @@ START_TEST(test_retaliation_requires_current_actor_publication) {
 }
 END_TEST
 
-START_TEST(test_player_retaliates_when_no_target_or_combat_is_disabled) {
+START_TEST(test_player_retaliation_selects_attacker_without_target) {
+    mapstruct *map;
+    object *pl;
+    check_setup_env_pl(&map, &pl);
+
+    object *attacker = attack_test_target(map, pl);
+    CONTR(pl)->target_object = NULL;
+    CONTR(pl)->target_object_count = 0;
+    CONTR(pl)->combat = 1;
+    CONTR(pl)->combat_force = 1;
+    socket_buffer_clear(CONTR(pl)->cs);
+
+    ck_assert_int_eq(attack_hit(pl, attacker, 0), 0);
+    ck_assert_ptr_null(CONTR(pl)->target_object);
+    ck_assert_ptr_null(attack_test_target_packet(pl));
+
+    ck_assert_int_gt(attack_hit(pl, attacker, 1), 0);
+    ck_assert_ptr_eq(CONTR(pl)->target_object, attacker);
+    ck_assert_uint_eq(CONTR(pl)->target_object_count, attacker->count);
+    ck_assert_uint_eq(CONTR(pl)->combat, 1);
+    ck_assert_uint_eq(CONTR(pl)->combat_force, 1);
+    attack_test_assert_target_packet(pl, attacker);
+}
+END_TEST
+
+START_TEST(test_player_hit_with_combat_disabled_keeps_target_and_mode) {
+    mapstruct *map;
+    object *pl;
+    check_setup_env_pl(&map, &pl);
+
+    object *attacker = attack_test_target(map, pl);
+    object *other = attack_test_target(map, pl);
+    ck_assert(target_player_authorized(CONTR(pl), attacker, NULL));
+    ck_assert(target_player_authorized(CONTR(pl), other, NULL));
+
+    /* No target, the player, another actor, a stale reference and the attacker
+     * itself must all survive the hit unchanged. */
+    const struct {
+        object *target;
+        tag_t count;
+    } cases[] = {
+        {NULL, 0},
+        {pl, pl->count},
+        {other, other->count},
+        {other, other->count + 1},
+        {attacker, attacker->count},
+    };
+
+    CONTR(pl)->combat = 0;
+    CONTR(pl)->combat_force = 0;
+    for (size_t i = 0; i < arraysize(cases); i++) {
+        CONTR(pl)->target_object = cases[i].target;
+        CONTR(pl)->target_object_count = cases[i].count;
+        socket_buffer_clear(CONTR(pl)->cs);
+
+        ck_assert_int_gt(attack_hit(pl, attacker, 1), 0);
+        ck_assert_ptr_eq(CONTR(pl)->target_object, cases[i].target);
+        ck_assert_uint_eq(CONTR(pl)->target_object_count, cases[i].count);
+        ck_assert_uint_eq(CONTR(pl)->combat, 0);
+        ck_assert_uint_eq(CONTR(pl)->combat_force, 0);
+        ck_assert_ptr_null(attack_test_target_packet(pl));
+    }
+}
+END_TEST
+
+START_TEST(test_player_retaliation_follows_player_combat_command) {
     mapstruct *map;
     object *pl;
     check_setup_env_pl(&map, &pl);
@@ -439,33 +504,26 @@ START_TEST(test_player_retaliates_when_no_target_or_combat_is_disabled) {
     CONTR(pl)->target_object = NULL;
     CONTR(pl)->target_object_count = 0;
     CONTR(pl)->combat = 0;
-    CONTR(pl)->combat_force = 1;
-    socket_buffer_clear(CONTR(pl)->cs);
-
-    ck_assert_int_eq(attack_hit(pl, attacker, 0), 0);
+    CONTR(pl)->combat_force = 0;
+    ck_assert_int_gt(attack_hit(pl, attacker, 1), 0);
     ck_assert_ptr_null(CONTR(pl)->target_object);
     ck_assert_uint_eq(CONTR(pl)->combat, 0);
-    ck_assert_ptr_null(attack_test_target_packet(pl));
 
+    uint8_t enable[] = {1, 0};
+    socket_command_combat(CONTR(pl)->cs, CONTR(pl), enable, sizeof(enable), 0);
+    ck_assert_uint_eq(CONTR(pl)->combat, 1);
     ck_assert_int_gt(attack_hit(pl, attacker, 1), 0);
     ck_assert_ptr_eq(CONTR(pl)->target_object, attacker);
-    ck_assert_uint_eq(CONTR(pl)->target_object_count, attacker->count);
     ck_assert_uint_eq(CONTR(pl)->combat, 1);
-    attack_test_assert_target_packet(pl, attacker);
 
-    object *old_target = attack_test_target(map, pl);
-    ck_assert(target_player_authorized(CONTR(pl), attacker, NULL));
-    ck_assert(target_player_authorized(CONTR(pl), old_target, NULL));
-    CONTR(pl)->target_object = old_target;
-    CONTR(pl)->target_object_count = old_target->count;
-    CONTR(pl)->combat = 0;
+    /* Turning combat off again keeps the selection and stays off when hit. */
+    uint8_t disable[] = {0, 0};
+    socket_command_combat(CONTR(pl)->cs, CONTR(pl), disable, sizeof(disable), 0);
     socket_buffer_clear(CONTR(pl)->cs);
-
     ck_assert_int_gt(attack_hit(pl, attacker, 1), 0);
     ck_assert_ptr_eq(CONTR(pl)->target_object, attacker);
-    ck_assert_uint_eq(CONTR(pl)->target_object_count, attacker->count);
-    ck_assert_uint_eq(CONTR(pl)->combat, 1);
-    attack_test_assert_target_packet(pl, attacker);
+    ck_assert_uint_eq(CONTR(pl)->combat, 0);
+    ck_assert_ptr_null(attack_test_target_packet(pl));
 }
 END_TEST
 
@@ -589,12 +647,12 @@ START_TEST(test_player_retaliation_filters_non_hostile_and_invalid_attackers) {
     object *target = attack_test_target(map, pl);
     CONTR(pl)->target_object = target;
     CONTR(pl)->target_object_count = target->count;
-    CONTR(pl)->combat = 0;
+    CONTR(pl)->combat = 1;
 
     socket_buffer_clear(CONTR(pl)->cs);
     ck_assert_int_eq(attack_hit(pl, pl, 1), 0);
     ck_assert_ptr_eq(CONTR(pl)->target_object, target);
-    ck_assert_uint_eq(CONTR(pl)->combat, 0);
+    ck_assert_uint_eq(CONTR(pl)->combat, 1);
     ck_assert_ptr_null(attack_test_target_packet(pl));
 
     object *friend = player_get_dummy("Friendly attacker", NULL);
@@ -604,7 +662,7 @@ START_TEST(test_player_retaliation_filters_non_hostile_and_invalid_attackers) {
     socket_buffer_clear(CONTR(pl)->cs);
     ck_assert_int_eq(attack_hit(pl, friend, 1), 0);
     ck_assert_ptr_eq(CONTR(pl)->target_object, target);
-    ck_assert_uint_eq(CONTR(pl)->combat, 0);
+    ck_assert_uint_eq(CONTR(pl)->combat, 1);
     ck_assert_ptr_null(attack_test_target_packet(pl));
 
     mapstruct *far_map = get_empty_map(24, 24);
@@ -612,7 +670,7 @@ START_TEST(test_player_retaliation_filters_non_hostile_and_invalid_attackers) {
     socket_buffer_clear(CONTR(pl)->cs);
     ck_assert_int_gt(attack_hit(pl, far_attacker, 1), 0);
     ck_assert_ptr_eq(CONTR(pl)->target_object, target);
-    ck_assert_uint_eq(CONTR(pl)->combat, 0);
+    ck_assert_uint_eq(CONTR(pl)->combat, 1);
     ck_assert_ptr_null(attack_test_target_packet(pl));
 
     object *invisible = attack_test_target(map, pl);
@@ -620,7 +678,7 @@ START_TEST(test_player_retaliation_filters_non_hostile_and_invalid_attackers) {
     socket_buffer_clear(CONTR(pl)->cs);
     ck_assert_int_gt(attack_hit(pl, invisible, 1), 0);
     ck_assert_ptr_eq(CONTR(pl)->target_object, target);
-    ck_assert_uint_eq(CONTR(pl)->combat, 0);
+    ck_assert_uint_eq(CONTR(pl)->combat, 1);
     ck_assert_ptr_null(attack_test_target_packet(pl));
 
     object *effect = arch_get("poisoning");
@@ -630,7 +688,7 @@ START_TEST(test_player_retaliation_filters_non_hostile_and_invalid_attackers) {
     socket_buffer_clear(CONTR(pl)->cs);
     ck_assert_int_gt(attack_hit(pl, effect, 1), 0);
     ck_assert_ptr_eq(CONTR(pl)->target_object, target);
-    ck_assert_uint_eq(CONTR(pl)->combat, 0);
+    ck_assert_uint_eq(CONTR(pl)->combat, 1);
     ck_assert_ptr_null(attack_test_target_packet(pl));
 }
 END_TEST
@@ -1153,7 +1211,9 @@ static Suite *suite(void) {
 
     suite_add_tcase(s, tc_core);
     tcase_add_test(tc_core, test_retaliation_requires_current_actor_publication);
-    tcase_add_test(tc_core, test_player_retaliates_when_no_target_or_combat_is_disabled);
+    tcase_add_test(tc_core, test_player_retaliation_selects_attacker_without_target);
+    tcase_add_test(tc_core, test_player_hit_with_combat_disabled_keeps_target_and_mode);
+    tcase_add_test(tc_core, test_player_retaliation_follows_player_combat_command);
     tcase_add_test(tc_core, test_player_retaliation_preserves_active_target);
     tcase_add_test(tc_core, test_player_retaliation_replaces_non_aggro_target);
     tcase_add_test(tc_core, test_player_retaliation_replaces_unavailable_targets);
