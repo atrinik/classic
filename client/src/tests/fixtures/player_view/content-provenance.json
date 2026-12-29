@@ -17,32 +17,32 @@
     "selected": {
       "repository": "atrinik/content",
       "branch": "main",
-      "tag": "v1.100.0",
-      "commit": "1862a553607c68e02cde8fdb52b336e5caba7c6f",
-      "release_version": "1.100.0",
+      "tag": "v1.118.0",
+      "commit": "c92257af776f601bcec26f22f079284323352819",
+      "release_version": "1.118.0",
       "artifact": {
         "content_format": "classic-ads-v1",
         "format": "atrinik-classic-runtime-content-v1",
-        "url": "https://github.com/atrinik/content/releases/download/v1.100.0/atrinik-content-1.100.0-classic-runtime.tar.gz",
-        "sha256": "4a36277334b286e64a6ef8dd09016b2f6ff516c856a8519ba32a1d82536edf8b",
+        "url": "https://github.com/atrinik/content/releases/download/v1.118.0/atrinik-content-1.118.0-classic-runtime.tar.gz",
+        "sha256": "66830a95cd706e08cc19669073bddc644137de1af426e860ab73eb0744bf9042",
         "manifest": {
           "path": "manifest.json",
-          "sha256": "e2a4cacd4f575bdd14f92a17ba654dae00718d354e2095bb14e47f9deb9e217b",
+          "sha256": "6577a436b521f9f8e50cf99bf45d8d76961a4e0f19479e07b3392a9e4dba1d61",
           "size": 750577,
-          "files_sha256": "0ec70134ee97ba56865c8ac3c6c67002c8e4916da874c09d6c98c815b4760c5a"
+          "files_sha256": "615113acb8efe378df8a98c37c2885166d6a12a79f3413c60a940f426db48201"
         },
         "archetypes": {
           "path": "lib/archetypes",
-          "sha256": "e615d188551fa5c085b08ba169ea9910f7947c9d14686043bcf79c066cc82d50",
-          "size": 679301
+          "sha256": "10396890f4ce237a45ac5c612460a9b4fccdc4545b687de7220c32b29283f1b0",
+          "size": 647415
         }
       },
       "runtime_manifests": [
         {
-          "release_version": "1.100.0",
-          "sha256": "e2a4cacd4f575bdd14f92a17ba654dae00718d354e2095bb14e47f9deb9e217b",
+          "release_version": "1.118.0",
+          "sha256": "6577a436b521f9f8e50cf99bf45d8d76961a4e0f19479e07b3392a9e4dba1d61",
           "size": 750577,
-          "files_sha256": "0ec70134ee97ba56865c8ac3c6c67002c8e4916da874c09d6c98c815b4760c5a"
+          "files_sha256": "615113acb8efe378df8a98c37c2885166d6a12a79f3413c60a940f426db48201"
         }
       ]
     },
